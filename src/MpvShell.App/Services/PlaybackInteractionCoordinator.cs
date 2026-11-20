@@ -139,18 +139,18 @@ public sealed class PlaybackInteractionCoordinator
     {
         Tick();
         var now = _timeProvider.GetUtcNow();
-        var requests = new List<InteractionRequest>(2);
+        List<InteractionRequest>? requests = null;
         if (_pendingSeek is { } seek && now >= seek.Due)
         {
             _pendingSeek = null;
-            requests.Add(seek.Request);
+            (requests ??= new(2)).Add(seek.Request);
         }
         if (_pendingVolume is { } volume && now >= volume.Due)
         {
             _pendingVolume = null;
-            requests.Add(volume.Request);
+            (requests ??= new(2)).Add(volume.Request);
         }
-        return requests;
+        return requests is null ? Array.Empty<InteractionRequest>() : requests;
     }
 
     public InteractionRequest CreateRequest(PlayerGesture kind, double value)

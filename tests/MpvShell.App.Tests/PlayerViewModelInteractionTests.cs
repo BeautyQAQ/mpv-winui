@@ -23,6 +23,24 @@ public sealed class PlayerViewModelInteractionTests
         vm.HasTimelinePreview.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tick_should_not_notify_when_idle_or_hovering_without_due_work(bool hovering)
+    {
+        var clock = new InteractionTestClock();
+        await using var vm = CreateViewModel(new EventPublishingBackend(), clock);
+        if (hovering) vm.PreviewTimeline(90);
+        var notifications = 0;
+        vm.PropertyChanged += (_, _) => notifications++;
+
+        clock.Advance(50);
+        await vm.ProcessInteractionTickAsync();
+
+        notifications.Should().Be(0);
+        vm.HasTimelinePreview.Should().Be(hovering);
+    }
+
     [Fact]
     public async Task Drag_should_ignore_late_position_updates_and_send_only_the_final_release_target()
     {
@@ -52,12 +70,21 @@ public sealed class PlayerViewModelInteractionTests
         vm.QueueTimelineSeek(vm.TimelineValue + 5);
         vm.State.PositionSeconds.Should().Be(20);
         vm.TimelineValue.Should().Be(35);
+        var activeStates = new List<bool>();
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(PlayerViewModel.HasActiveInteraction))
+                activeStates.Add(vm.HasActiveInteraction);
+        };
+
         clock.Advance(179);
         await vm.ProcessInteractionTickAsync();
         calls.Should().BeEmpty();
+        activeStates.Should().BeEmpty();
         clock.Advance(1);
         await Task.WhenAll(vm.ProcessInteractionTickAsync(), vm.ProcessInteractionTickAsync());
         calls.Should().Equal(35);
+        activeStates.Should().Contain(false);
     }
 
     [Fact]
@@ -71,9 +98,21 @@ public sealed class PlayerViewModelInteractionTests
         vm.State = vm.State with { Volume = 45 };
         vm.VolumeValue.Should().Be(70);
         vm.State.Volume.Should().Be(45);
-        clock.Advance(100);
+        var notifiedVolumes = new List<double>();
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(PlayerViewModel.VolumeValue))
+                notifiedVolumes.Add(vm.VolumeValue);
+        };
+
+        clock.Advance(99);
+        await vm.ProcessInteractionTickAsync();
+        calls.Should().BeEmpty();
+        notifiedVolumes.Should().BeEmpty();
+        clock.Advance(1);
         await vm.ProcessInteractionTickAsync();
         calls.Should().Equal(70);
+        notifiedVolumes.Should().Contain(70);
         vm.VolumeValue.Should().Be(70);
         vm.FeedbackText.Should().Be("音量 70%");
     }
@@ -162,8 +201,18 @@ public sealed class PlayerViewModelInteractionTests
         await request;
         vm.FeedbackText.Should().Be(fails ? "跳转失败" : "跳转至 01:20");
         vm.State.PositionSeconds.Should().Be(fails ? 20 : 80);
-        clock.Advance(1500);
+        var notifications = new List<string?>();
+        vm.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        clock.Advance(1499);
         await vm.ProcessInteractionTickAsync();
+        notifications.Should().BeEmpty();
+        vm.FeedbackText.Should().Be(fails ? "跳转失败" : "跳转至 01:20");
+        clock.Advance(1);
+        await vm.ProcessInteractionTickAsync();
+        notifications.Should().Contain(nameof(PlayerViewModel.FeedbackText));
+        notifications.Should().Contain(nameof(PlayerViewModel.FeedbackVisibility));
+        vm.FeedbackText.Should().BeEmpty();
         vm.FeedbackVisibility.Should().Be(Visibility.Collapsed);
     }
 

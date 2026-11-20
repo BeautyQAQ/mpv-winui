@@ -115,10 +115,16 @@ public partial class PlayerViewModel
 
     public async Task ProcessInteractionTickAsync(CancellationToken cancellationToken = default)
     {
+        var previousFeedback = _coordinator.FeedbackText;
         var requests = _coordinator.TakeDueRequests();
+        if (requests.Count == 0 && _coordinator.FeedbackText == previousFeedback) return;
         NotifyInteractionProperties();
+        if (requests.Count == 0) return;
         // 取出后不再留在待提交队列中，重复 tick 也不能发送同一请求。
-        await Task.WhenAll(requests.Select(request => ExecuteInteractionAsync(request, cancellationToken)));
+        var tasks = new Task[requests.Count];
+        for (var index = 0; index < requests.Count; index++)
+            tasks[index] = ExecuteInteractionAsync(requests[index], cancellationToken);
+        await Task.WhenAll(tasks);
     }
 
     private Task ExecuteInteractionAsync(InteractionRequest? request, CancellationToken cancellationToken)
