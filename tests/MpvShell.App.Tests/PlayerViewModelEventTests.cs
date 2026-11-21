@@ -347,6 +347,152 @@ public sealed class PlayerViewModelEventTests
         vm.State.IsPlaying.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Sequential_playback_position_updates_should_notify_progress_and_refresh_time_only_at_a_new_second()
+    {
+        var backend = new EventPublishingBackend();
+        var dispatcher = new QueuedUiDispatcher();
+        await using var vm = CreateViewModel(backend, dispatcher);
+        await vm.InitializeAsync();
+        var initial = PlaybackState.Initial with
+        {
+            CurrentUrl = "current.mp4", IsStopped = false, IsSeekable = true, IsPlaying = true,
+            PositionSeconds = 20.25, DurationSeconds = 120, AreControlsVisible = false,
+        };
+        vm.State = initial;
+        var notifications = new List<string?>();
+        vm.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        backend.Publish(new PlaybackStateChanged(initial with { PositionSeconds = 20.75, AreControlsVisible = true }));
+        (await dispatcher.TakeAsync())();
+
+        vm.State.Should().Be(initial with { PositionSeconds = 20.75 });
+        vm.TimelineValue.Should().Be(20.75);
+        vm.TimelinePreviewValue.Should().Be(20.75);
+        vm.TimeLabel.Should().Be("00:20 / 02:00");
+        notifications.Should().BeEquivalentTo(new[]
+        {
+            nameof(PlayerViewModel.State),
+            nameof(PlayerViewModel.TimelineValue),
+            nameof(PlayerViewModel.TimelinePreviewValue),
+        });
+
+        notifications.Clear();
+        backend.Publish(new PlaybackStateChanged(initial with { PositionSeconds = 21.25 }));
+        (await dispatcher.TakeAsync())();
+
+        vm.State.Should().Be(initial with { PositionSeconds = 21.25 });
+        vm.TimelineValue.Should().Be(21.25);
+        vm.TimelinePreviewValue.Should().Be(21.25);
+        vm.TimeLabel.Should().Be("00:21 / 02:00");
+        notifications.Should().BeEquivalentTo(new[]
+        {
+            nameof(PlayerViewModel.State),
+            nameof(PlayerViewModel.TimelineValue),
+            nameof(PlayerViewModel.TimelinePreviewValue),
+            nameof(PlayerViewModel.TimeLabel),
+        });
+    }
+
+    [Fact]
+    public async Task Playback_position_updates_with_control_changes_should_still_notify_mute_pause_and_visibility()
+    {
+        var backend = new EventPublishingBackend();
+        var dispatcher = new QueuedUiDispatcher();
+        await using var vm = CreateViewModel(backend, dispatcher);
+        await vm.InitializeAsync();
+        vm.State = PlaybackState.Initial with
+        {
+            CurrentUrl = "current.mp4", IsStopped = false, IsSeekable = true, IsPlaying = true,
+            PositionSeconds = 20.25, DurationSeconds = 120, AreControlsVisible = false,
+        };
+        var notifications = new List<string?>();
+        vm.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        backend.Publish(new PlaybackStateChanged(vm.State with { PositionSeconds = 20.75, IsPlaying = false, IsMuted = true }));
+        (await dispatcher.TakeAsync())();
+
+        vm.State.PositionSeconds.Should().Be(20.75);
+        vm.State.AreControlsVisible.Should().BeTrue();
+        vm.PlayPauseLabel.Should().Be("播放");
+        vm.MuteLabel.Should().Be("取消静音");
+        notifications.Should().Contain(new[]
+        {
+            nameof(PlayerViewModel.State),
+            nameof(PlayerViewModel.TimelineValue),
+            nameof(PlayerViewModel.ControlsVisibility),
+            nameof(PlayerViewModel.PlayPauseLabel),
+            nameof(PlayerViewModel.MuteLabel),
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Playback_position_updates_should_keep_hover_or_scrub_previews_and_notify_interaction_bindings(bool scrubbing)
+    {
+        var backend = new EventPublishingBackend();
+        var dispatcher = new QueuedUiDispatcher();
+        await using var vm = CreateViewModel(backend, dispatcher);
+        await vm.InitializeAsync();
+        vm.State = PlaybackState.Initial with
+        {
+            CurrentUrl = "current.mp4", IsStopped = false, IsSeekable = true, IsPlaying = true,
+            PositionSeconds = 20.25, DurationSeconds = 120,
+        };
+        if (scrubbing) vm.BeginTimelineScrub(80).Should().BeTrue();
+        else vm.PreviewTimeline(80);
+        var notifications = new List<string?>();
+        vm.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        backend.Publish(new PlaybackStateChanged(vm.State with { PositionSeconds = 20.75 }));
+        (await dispatcher.TakeAsync())();
+
+        vm.State.PositionSeconds.Should().Be(20.75);
+        vm.HasActiveInteraction.Should().Be(scrubbing);
+        vm.HasTimelinePreview.Should().BeTrue();
+        vm.TimelinePreviewValue.Should().Be(80);
+        vm.TimelineValue.Should().Be(scrubbing ? 80 : 20.75);
+        notifications.Should().Contain(new[]
+        {
+            nameof(PlayerViewModel.State),
+            nameof(PlayerViewModel.TimelinePreviewText),
+            nameof(PlayerViewModel.TimelinePreviewVisibility),
+        });
+    }
+
+    [Fact]
+    public async Task Playback_position_updates_during_a_pending_seek_should_keep_interaction_notifications_and_win_over_the_reply()
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new EventPublishingBackend { SetPositionHandler = (_, _) => completion.Task };
+        var dispatcher = new QueuedUiDispatcher();
+        await using var vm = CreateViewModel(backend, dispatcher);
+        await vm.InitializeAsync();
+        vm.State = PlaybackState.Initial with
+        {
+            CurrentUrl = "current.mp4", IsStopped = false, IsSeekable = true, IsPlaying = true,
+            PositionSeconds = 20.25, DurationSeconds = 120,
+        };
+        var seek = vm.SeekToAsync(80);
+        var notifications = new List<string?>();
+        vm.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+        try
+        {
+            backend.Publish(new PlaybackStateChanged(vm.State with { PositionSeconds = 20.75 }));
+            (await dispatcher.TakeAsync())();
+
+            vm.State.PositionSeconds.Should().Be(20.75);
+            notifications.Should().Contain(nameof(PlayerViewModel.FeedbackText));
+        }
+        finally
+        {
+            completion.TrySetResult();
+            await seek.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        vm.State.PositionSeconds.Should().Be(20.75);
+    }
+
     [Theory]
     [InlineData(OverlayKind.Osd)]
     [InlineData(OverlayKind.Tracks)]

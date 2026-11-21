@@ -178,14 +178,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
                 (_state.CurrentOverlay != value.CurrentOverlay && value.CurrentOverlay != OverlayKind.None) ||
                 (PlaybackInteractionCoordinator.CanSeek(_state) && !PlaybackInteractionCoordinator.CanSeek(value)))
                 CancelInputInteractions();
-            if (_state.PositionSeconds != value.PositionSeconds)
-            {
-                _positionVersion++;
-                _pendingSeekEstimate = null;
-            }
-            if (_state.CurrentUrl != value.CurrentUrl || value.IsPlaying || value.IsStopped)
-                _hasReachedEnd = false;
-            SetProperty(ref _state, value);
+            CommitPlaybackState(value);
 
             OnPropertyChanged(nameof(ControlsVisibility));
             OnPropertyChanged(nameof(InfoPanelVisibility));
@@ -200,6 +193,45 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
             OnPropertyChanged(nameof(MediaTitle));
             NotifyInteractionProperties();
         }
+    }
+
+    private void CommitPlaybackState(PlaybackState value)
+    {
+        if (_state.PositionSeconds != value.PositionSeconds)
+        {
+            _positionVersion++;
+            _pendingSeekEstimate = null;
+        }
+        if (_state.CurrentUrl != value.CurrentUrl || value.IsPlaying || value.IsStopped)
+            _hasReachedEnd = false;
+        SetProperty(ref _state, value, nameof(State));
+    }
+
+    private bool TryApplyPlaybackPosition(PlaybackState next)
+    {
+        var previous = _state;
+        var position = next.PositionSeconds;
+        if (!previous.IsPlaying || previous.IsStopped || _hasReachedEnd ||
+            IsLoading || IsBuffering || IsStopping || _pendingSeekEstimate is not null ||
+            _coordinator.HasActiveInteraction || _coordinator.TimelinePreview is not null ||
+            !double.IsFinite(previous.PositionSeconds) || previous.PositionSeconds < 0 ||
+            !double.IsFinite(position) || position >= TimeSpan.MaxValue.TotalSeconds ||
+            position <= previous.PositionSeconds || position - previous.PositionSeconds > 2 ||
+            (next with { PositionSeconds = previous.PositionSeconds }) != previous)
+        {
+            return false;
+        }
+
+        // 连续播放的位置事件只刷新实际变化的进度属性，保留 State 通知供窗口更新。
+        var previousTimeline = TimelineValue;
+        var previousPreview = TimelinePreviewValue;
+        var previousSecond = TimeSpan.FromSeconds(previous.PositionSeconds).Ticks / TimeSpan.TicksPerSecond;
+        var nextSecond = TimeSpan.FromSeconds(position).Ticks / TimeSpan.TicksPerSecond;
+        CommitPlaybackState(next);
+        if (TimelineValue != previousTimeline) OnPropertyChanged(nameof(TimelineValue));
+        if (TimelinePreviewValue != previousPreview) OnPropertyChanged(nameof(TimelinePreviewValue));
+        if (nextSecond != previousSecond) OnPropertyChanged(nameof(TimeLabel));
+        return true;
     }
 
     public string UrlText
@@ -813,11 +845,12 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
                     Tracks.Clear();
                     InfoPanel.Update(new(null, null, null, null, null, null, null));
                 }
-                State = stateChanged.State with
+                var nextState = stateChanged.State with
                 {
                     AreControlsVisible = State.AreControlsVisible || !stateChanged.State.IsPlaying,
                     CurrentOverlay = State.CurrentOverlay,
                 };
+                if (!TryApplyPlaybackPosition(nextState)) State = nextState;
                 break;
             case TracksChanged tracksChanged:
                 ReplaceTracks(tracksChanged.Tracks);
