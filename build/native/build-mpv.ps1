@@ -115,6 +115,7 @@ $env:Path = "$(Split-Path -Parent $nasm);$llvmBin;$env:Path"
 $env:INCLUDE = "$angleInclude;$env:INCLUDE"
 $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'
+$env:NINJA = $ninja
 $env:CC_LD = 'lld-link'
 $env:CXX_LD = 'lld-link'
 if ($PythonPackagesPath) {
@@ -138,6 +139,9 @@ Apply-LockedPatch $source `
 Apply-LockedPatch $source `
     (Join-Path $PSScriptRoot 'patches\mpv-demux-seek-skip-to-keyframe.patch') `
     'mpv 底层 seek 后视频流从关键帧起读'
+Apply-LockedPatch $source `
+    (Join-Path $PSScriptRoot 'patches\mpv-opengl-fence-swap-buffers.patch') `
+    'mpv 外部交换链 OpenGL fence'
 
 $subprojects = Join-Path $source 'subprojects'
 New-Item -ItemType Directory -Force -Path $subprojects | Out-Null

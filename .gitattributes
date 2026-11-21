@@ -3,6 +3,9 @@
 ###############################################################################
 * text=auto
 
+# Git apply requires LF context lines in native patches.
+build/native/patches/*.patch text eol=lf whitespace=-blank-at-eol
+
 # Preserve upstream license bytes for license-origins.json SHA-256 verification.
 src/MpvShell.App/Assets/ThirdParty/** -text -whitespace
 # 保留托管依赖许可原文，避免 Windows 检出转换换行后破坏固定 SHA-256。
