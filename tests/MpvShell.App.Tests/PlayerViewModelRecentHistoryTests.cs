@@ -69,6 +69,24 @@ public sealed class PlayerViewModelRecentHistoryTests
         vm.ErrorMessage.Should().BeNull();
     });
 
+    [Fact]
+    public Task Diagnostic_control_should_open_media_without_adding_the_source_to_recent_history() => SingleThreadTestContext.RunAsync(async () =>
+    {
+        const string current = "https://media.example/current.mp4?token=fixture";
+        const string previous = "https://media.example/previous.mp4";
+        var storage = new TestStorage { InitialItems = [previous] };
+        await using var vm = CreateViewModel(new EventPublishingBackend(), storage);
+        vm.SuppressRecentMediaRecording = true;
+
+        await vm.InitializeAsync();
+        await OpenAsync(vm, current);
+        await vm.WaitForRecentHistoryAsync();
+
+        vm.State.CurrentUrl.Should().Be(current);
+        vm.RecentUrls.Should().Equal(previous);
+        storage.Writes.Should().BeEmpty();
+    });
+
     [Theory]
     [InlineData("load")]
     [InlineData("info")]

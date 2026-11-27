@@ -137,6 +137,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     public ObservableCollection<TrackInfo> Tracks { get; } = new();
 
     public ObservableCollection<string> RecentUrls { get; } = new();
+    internal bool SuppressRecentMediaRecording { get; set; }
 
     public Visibility RecentEmptyVisibility => RecentUrls.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
@@ -721,7 +722,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         State = _coordinator.ShowControls(State with { CurrentUrl = url });
 
         // 保存属于已成功打开的媒体；不使用加载取消令牌，也不等待磁盘后回填旧媒体状态。
-        if (historyVersion == _historyVersion)
+        if (!SuppressRecentMediaRecording && historyVersion == _historyVersion)
             _ = StartHistoryOperation(() => _recentUrlStore.AddAsync(url, CancellationToken.None), historyVersion);
     }
 

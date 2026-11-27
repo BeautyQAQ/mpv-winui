@@ -55,6 +55,7 @@ public sealed partial class PlayerPage : Page
     private readonly D3D11VideoSurfaceRenderer _videoSurfaceRenderer = new();
     // 启动参数只在首个页面实例消费；同进程内页面重新挂载不得重放启动加载。
     private static int _startupMediaClaimed;
+    private CancellationTokenSource? _streamMemoryControlCancellation;
 #if DEBUG
     /// <summary>恢复验收探针使用：页面重新挂载后取得新页面的渲染器。</summary>
     internal D3D11VideoSurfaceRenderer DebugRenderer => _videoSurfaceRenderer;
@@ -109,7 +110,19 @@ public sealed partial class PlayerPage : Page
             ((MainWindow)((App)Application.Current).MainWindowInstance!).ShutdownPlayerAsync, _ready,
             () => OpenMediaPanel.IsEnabled || TransportControls.IsEnabled, startupLoad);
 #endif
-        if (startupLoad is not null) await startupLoad;
+        if (startupLoad is not null)
+        {
+            await startupLoad;
+            return;
+        }
+        if (!_ready || _releaseTask is not null || !((App)Application.Current).MemoryProbeEnabled ||
+            !Diagnostics.StreamMemoryControl.IsRequested) return;
+
+        // 与启动媒体相同，诊断命令也不能阻塞页面资源释放。
+        using var controlCancellation = new CancellationTokenSource();
+        _streamMemoryControlCancellation = controlCancellation;
+        try { await Diagnostics.StreamMemoryControl.RunAsync(ViewModel, OpenMediaAsync, controlCancellation.Token); }
+        finally { _streamMemoryControlCancellation = null; }
     }
 
     private async Task InitializePlayerAsync()
@@ -158,6 +171,7 @@ public sealed partial class PlayerPage : Page
     private async Task ReleaseCoreAsync()
     {
         _ready = false;
+        _streamMemoryControlCancellation?.Cancel();
         _autoHideTimer?.Stop();
         _interactionTimer?.Stop();
         CancelInputInteractions();

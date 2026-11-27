@@ -95,6 +95,27 @@ pwsh -File build/testing/test-app-recovery.ps1 -NoBuild -Mode playback -MediaPat
 
 2026-10-29 本轮两轮生成素材与一轮两份用户视频已完成，每进程显式上限 180 秒，分别完成 24/12 个动作，均正常收尾并退出 0；构建修正后两配置默认及既有模式回归通过，见 [短测记录](../../docs/implementation/evidence/P3-02-01-continuous-short-test.md)。两小时长测和资源趋势按用户要求暂缓，本轮未执行；有限循环不代表长时间稳定性、资源增长或性能验收，也不更新已封候选包。
 
+## P3-02 流媒体内存诊断
+
+`test-stream-memory.ps1` 使用当前源码构建的 x64 Release 应用。在同一进程按固定间隔采集 libmpv 主解复用缓存的总字节数和前向缓存字节数、.NET 堆及已提交字节数、进程私有字节和工作集。默认播放观察 35 分钟，停止后观察 3 分钟，每 30 秒采样一次。报告目录包含 memory-samples.csv、memory-summary.json 和会话日志。摘要同时给出预热 15 分钟之后的播放数据，以及停止前到观察结束的变化。
+
+```powershell
+dotnet build mpv-winui.slnx -c Release -p:Platform=x64
+pwsh -File build/testing/test-stream-memory.ps1 -AppPath 'src/MpvShell.App/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/MpvShell.App.exe' -ReportDirectory 'artifacts/p3-02-memory/stream-run-01'
+```
+
+等脚本提示后，在 Veyra 的「打开链接」中输入流媒体地址。保持同一媒体和正常倍速播放，等脚本提示点「停止」并保持窗口打开。脚本输出报告后可以关闭播放器。采样开关只在该测试进程中启用，该进程的最近记录保存在内存中，视频地址从播放器界面输入。
+
+同进程重复测试可指定 `-Cycles 3`。加上 `-Automate` 后，播放器从标准输入接收一次片源，在真实窗口内静音，用界面相同的打开和停止命令完成各轮并正常关闭。以下命令提示输入地址，命令历史只记录命令本身。
+
+```powershell
+Read-Host '请输入流媒体地址' -MaskInput | pwsh -NoProfile -File build/testing/test-stream-memory.ps1 -AppPath 'src/MpvShell.App/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/MpvShell.App.exe' -Automate -Cycles 3 -InitialIdleSeconds 60 -PlayingMinutes 8 -StoppedMinutes 3 -IntervalSeconds 10
+```
+
+`memory-status.json` 给出当前轮次和阶段。`memory-summary.json` 中每轮的 `stoppedTail` 对应停止观察最后一分钟，可比较私有字节中位数以及窗口内的上下界。某轮提前结束时，先前已完成的轮次仍保留在报告中。
+
+缓存字段不可用时保留空值和状态。.NET 堆大小和已提交字节数来自最近一次 GC，当前托管内存另有估计值，采样不会主动触发 GC。报告用于对比播放期间的增长及媒体卸载后的变化，修复验收需依据实测趋势。
+
 ## 应用内自然播放性能测量
 
 `test-performance-comparison.ps1` 对固定 4K30 HEVC/AV1 执行有采样/无采样配对：每场景默认三对、顺序交替，共 12 次，固定 3840×2160 BGRA8 SDR、vsync 1、预热 2 秒/目标媒体窗口 5 秒。素材目录需要 `media-manifest.json`，脚本逐项核验哈希并保存每轮命令、TRX、JSON 与输入/二进制身份：

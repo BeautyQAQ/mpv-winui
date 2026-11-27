@@ -15,6 +15,7 @@ public sealed class LibMpvBackend : IPlayerBackend
     private readonly SemaphoreSlim _mediaSubmissionGate = new(1, 1);
     private readonly PlayerEventBuffer _events = new();
     private readonly Dictionary<string, object?> _properties = new(StringComparer.Ordinal);
+    private readonly PlaybackMemoryProbe? _memoryProbe = PlaybackMemoryProbe.Create();
     private PlaybackState _state = PlaybackState.Initial;
     private IReadOnlyList<TrackInfo> _tracks = Array.Empty<TrackInfo>();
     private InfoPanelSnapshot _info = new(null, null, null, null, null, null, null);
@@ -49,6 +50,7 @@ public sealed class LibMpvBackend : IPlayerBackend
         {
             ThrowIfUnavailable();
             PublishState();
+            _memoryProbe?.Start(_session, CaptureMemoryProbeState);
         }
     }
 
@@ -83,6 +85,7 @@ public sealed class LibMpvBackend : IPlayerBackend
                         Trace.WriteLine($"[libmpv] 加载媒体：{(Uri.TryCreate(source, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? $"{uri.Scheme}://{uri.IdnHost}:{uri.Port}/[媒体]" : Path.GetFileName(source))}");
                         _state = _state with { CurrentUrl = source, IsStopped = false };
                         _mediaVersion++;
+                        _memoryProbe?.BeginMedia();
                         _events.ResetMedia();
                         _loadCompletion = waiting ? completion : null;
                         _awaitingStart = true;
@@ -161,6 +164,7 @@ public sealed class LibMpvBackend : IPlayerBackend
                 {
                     if (_disposed != 0 || _terminalError is not null) return;
                     _stopVersion++;
+                    if (_memoryProbe is not null) _memoryProbe.StopPending = true;
                     _ignoreStoppedMediaEvents = true;
                     _loadCompletion?.TrySetCanceled();
                     _loadCompletion = null;
@@ -190,8 +194,21 @@ public sealed class LibMpvBackend : IPlayerBackend
                 PublishBuffering(false);
                 ClearMedia();
                 _state = _state with { IsStopped = true };
+                if (_memoryProbe is not null) _memoryProbe.StopPending = false;
                 PublishState();
             }
+        }
+        catch
+        {
+            if (_memoryProbe is { } probe)
+            {
+                lock (_stateGate)
+                {
+                    if (probe.StopPending) probe.HasError = true;
+                    probe.StopPending = false;
+                }
+            }
+            throw;
         }
         finally { _mediaSubmissionGate.Release(); }
     }
@@ -298,6 +315,7 @@ public sealed class LibMpvBackend : IPlayerBackend
                 };
                 var fault = new BackendFaulted(error.Message, kind);
                 Trace.WriteLine($"[libmpv] {kind} 错误：{error}");
+                if (_memoryProbe is not null) _memoryProbe.HasError = true;
                 _mediaActive = false;
                 PublishBuffering(false);
                 if (fault.IsTerminal)
@@ -341,6 +359,7 @@ public sealed class LibMpvBackend : IPlayerBackend
                     _events.ResetMedia();
                     _awaitingStart = false;
                     _mediaVersion++;
+                    if (_memoryProbe is not null) _memoryProbe.HasError = false;
                     _loaded = false;
                     _ended = false;
                     _mediaActive = true;
@@ -600,6 +619,30 @@ public sealed class LibMpvBackend : IPlayerBackend
                 throw new InvalidOperationException("播放器已停止，请重新启动。", _terminalError);
     }
 
+    private MemoryProbePlaybackState? CaptureMemoryProbeState()
+    {
+        lock (_stateGate)
+        {
+            // 原生停止已提交但未确认卸载时，不能把旧缓存归到停止后。
+            if (_memoryProbe is not { } probe || _disposed != 0 ||
+                (probe.StopPending && _terminalError is null)) return null;
+
+            var phase = _terminalError is not null ? "error"
+                : _state.IsStopped && probe.MediaGeneration > 0 ? "stopped"
+                : probe.HasError ? "error"
+                : _ended ? "ended"
+                : _awaitingStart || (_mediaActive && !_loaded) ? "loading"
+                : _isBuffering ? "buffering"
+                : _state.IsPlaying ? "playing"
+                : _loaded && _paused ? "paused"
+                : "idle";
+
+            var position = phase == "loading" ? 0 : _state.PositionSeconds;
+            return new(phase, probe.MediaGeneration, _mediaVersion, _stopVersion,
+                double.IsFinite(position) ? position : 0, _terminalError is null);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
@@ -613,6 +656,10 @@ public sealed class LibMpvBackend : IPlayerBackend
             }
             _events.Complete();
         }
-        await _session.DisposeAsync().ConfigureAwait(false);
+        try
+        {
+            if (_memoryProbe is not null) await _memoryProbe.DisposeAsync().ConfigureAwait(false);
+        }
+        finally { await _session.DisposeAsync().ConfigureAwait(false); }
     }
 }
