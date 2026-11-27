@@ -2,9 +2,11 @@
 
 Windows x64 的 WinUI 3 播放器，使用进程内 libmpv 和 ANGLE/D3D11，把视频直接渲染到 `SwapChainPanel`。
 
-2026-11-14 开发源码采用 **Veyra** 名称与新标志，并让窗口标题栏、顶部入口和底部控制条在播放闲置 3 秒后一起隐藏，见 [交互更新](docs/implementation/window-chrome-20261114.md) 与 [品牌说明](docs/implementation/branding-20261114.md)。下方 11 月 13 日冻结候选仍保留当时的 MpvShell 名称与行为，不包含这次增量。
+Veyra 使用新名称和标志。播放闲置 3 秒后，原生标题栏、顶部入口和底部控制条联动隐藏。[交互更新](docs/implementation/window-chrome-20261114.md) · [品牌说明](docs/implementation/branding-20261114.md)
 
-**当前阶段：Phase 3 进行中；新版 UI 候选的 P3-03 本轮发布范围验收通过（2026-11-13）。** 新包包含跟随 Windows 主题的界面、图标控制条和链接弹窗，以及既有旧 Intel HEVC 兼容修复。Debug/Release 显式回归分别为 567/0/2、551/0/2，实际候选 DLL 为 551/0/2；两项跳过为 RTX 3070 不适用的旧 Intel 专用场景，严格 runner 原始 false 保留，另行评定本机范围通过。有限连续短测、最终目录播放操作、运行中浅深色切换、两种高对比度主题、两次正常退出及最近记录重启恢复已验，见 [本轮验收](docs/implementation/evidence/P3-03-01-ui-candidate-20261113.md)。P3-02 两小时长测及资源趋势仍暂缓，不将本轮交付写成整个 Phase 3 完成。
+**2026-11-20，首个 Veyra 便携候选通过 RTX 3070 本轮发布范围验收。** 交付二进制固定素材回归 553 项通过、0 失败、2 项旧 Intel 专用用例跳过。候选实窗通过三栏自动隐藏和唤回、全屏进出、换片、停止重播、正常退出和重启历史恢复。[候选验收](docs/implementation/evidence/P3-03-02-veyra-candidate-20261120.md)
+
+P3-02 已在 11 月 21 日修复候选上验证 libmpv 同步对象泄漏修复。约 76 分钟连续实播中，进程私有内存仍增长。后续定位了 Matroska 临时索引导致的两次原生堆扩容，独立 HTTP 连接的索引预读修订版仍待较长实播和网络回归。[Phase 3 进度](docs/implementation/phase-3-progress.md)
 
 当前源码支持本地文件、HTTP/HTTPS 直链、基础 HLS、播放/暂停、停止后重播、0.25～4× 倍速、精确跳转、时间轴数字预览、画面拖动跳转/调音量及反馈、音量/静音、轨道选择、媒体信息、全屏和最近打开持久化。停止会卸载媒体并清空进度与媒体信息，保留地址供重播；倍速在本次运行中跨停止、换片和 EOF 保留。视频根据片源与 Windows HDR 状态使用 PQ 10-bit 输出或 SDR 色调映射；优先 D3D11VA，经 ANGLE 直接传递 GPU 帧，不可用时回退软件解码。最近打开保留最新 10 条，成功打开后保存到用户本地目录，提供清空入口。停止、倍速、最近打开持久化和时间轴/手势改进属于 Phase 2 源码改动，现有 Phase 1 发布包不包含这些功能。
 
@@ -34,12 +36,12 @@ dotnet test mpv-winui.slnx -p:Platform=x64 --no-build --no-restore
 
 ## 当前测试包与发布
 
-**[下载当前候选测试包](artifacts/candidates/MpvShell-phase3-ui-candidate-20261113-233547-b4d96c.zip)**（本轮 RTX 3070 发布范围通过），另有 [对应源码快照](artifacts/candidates/MpvShell-phase3-ui-candidate-20261113-233547-b4d96c-source.zip)。新包来自干净 `2d44dbd`，包含系统主题 UI、Phase 2 功能及旧 Intel 兼容修复；来源、大小、内容核验和 SHA-256 见 [发布入口](docs/implementation/release-status.md)。11 月 5 日候选来自 `28ffe46`，不含新版 UI，作为历史包保留。本机运行日志在包外；本轮后补验收文档不在冻结源码快照中。ZIP 不随 Git 同步。
+当前 Windows x64 便携候选是 11 月 21 日的 Veyra 修复版。候选 ZIP、对应源码快照、SHA-256 和 11 月 20 日首个 Veyra 候选均登记在 [发布入口](docs/implementation/release-status.md)。ZIP 保存在本地 `artifacts/`。
 
 生成新的独立测试包（PowerShell 7，仓库根目录）：
 
 ```powershell
-pwsh -File build/testing/publish-candidate.ps1 -HdrMediaDirectory artifacts/p3-00-retest-20261029/media-hdr -P104MediaDirectory artifacts/p3-00-retest-20261029/media-p1-04 -PackageLabel phase3-candidate
+pwsh -File build/testing/publish-candidate.ps1 -HdrMediaDirectory artifacts/p3-00-retest-20261029/media-hdr -P104MediaDirectory artifacts/p3-00-retest-20261029/media-p1-04 -PackageLabel veyra-candidate -PackageTitle 'Veyra 候选测试包'
 # 记录最终目录运行结果，将本机日志移到包外后核验内容并封包：
 pwsh -File build/testing/seal-candidate-package.ps1 -PackageDirectory <返回的目录>
 ```
@@ -63,4 +65,6 @@ pwsh -File build/testing/seal-candidate-package.ps1 -PackageDirectory <返回的
 - [架构与原始验收要求](docs/architecture.md)
 - [HTTP 与应用恢复测试工具](build/testing/README.md)
 
-应用默认诊断日志位于 `%LOCALAPPDATA%\MpvShell\logs`，原生媒体日志对网络地址脱敏，测试素材不随 Git 提交。尚未验收的跨屏、长期稳定性、真实触屏及其他 DPI 等范围见 [Phase 3 进度](docs/implementation/phase-3-progress.md#4-独立跟进与未验证范围)；“最近打开”保存于 `%LOCALAPPDATA%\MpvShell\recent-history.json`，历史功能验收见 [持久化记录](docs/implementation/evidence/P2-02-01-recent-history.md)。当前新版 UI 候选已在 Windows 10.0.26300 / RTX 3070 完成最终目录验收；GTX 1060 / UU 和 HD 4600 的既有接受结论保留各自源码及设备范围，不视为新候选跨设备复验。工程声明的最低 Windows 版本不等于最低版本实机认证；具体支持范围和已知限制见 [本轮发布验收](docs/implementation/evidence/P3-03-01-ui-candidate-20261113.md#6-支持范围与已知限制)。
+应用默认诊断日志位于 `%LOCALAPPDATA%\MpvShell\logs`，原生媒体日志对网络地址脱敏。“最近打开”保存于 `%LOCALAPPDATA%\MpvShell\recent-history.json`。[持久化记录](docs/implementation/evidence/P2-02-01-recent-history.md)
+
+当前 Veyra 修复候选的实测环境为 Windows 11 10.0.26300 / RTX 3070。最低 Windows 版本、额外硬件、跨屏、触屏和其他 DPI 仍待实机验证。[未验证范围](docs/implementation/phase-3-progress.md#4-独立跟进与未验证范围)
