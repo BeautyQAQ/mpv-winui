@@ -4,7 +4,7 @@ Windows x64 的 WinUI 3 播放器，使用进程内 libmpv 和 ANGLE/D3D11，把
 
 Veyra 使用新名称和标志。播放闲置 3 秒后，原生标题栏、顶部入口和底部控制条联动隐藏。[交互更新](docs/implementation/window-chrome-20261114.md) · [品牌说明](docs/implementation/branding-20261114.md)
 
-**2026-11-20，首个 Veyra 便携候选通过 RTX 3070 本轮发布范围验收。** 交付二进制固定素材回归 553 项通过、0 失败、2 项旧 Intel 专用用例跳过。候选实窗通过三栏自动隐藏和唤回、全屏进出、换片、停止重播、正常退出和重启历史恢复。[候选验收](docs/implementation/evidence/P3-03-02-veyra-candidate-20261120.md)
+**11 月 29 日的 Veyra 便携候选已在 RTX 3070 上通过本轮发布验收。** 交付二进制固定素材回归 579 项通过、0 失败、2 项旧 Intel 专用用例跳过。从 ZIP 解压运行后，已验证跳转、停止重播、同进程换片、正常退出，以及重启后从最近记录重新播放。[候选验收](docs/implementation/evidence/P3-03-03-veyra-candidate-20261129.md)
 
 P3-02 已在 11 月 21 日修复候选上验证 libmpv 同步对象泄漏修复。11 月 29 日用同一片源对照，使用独立 HTTP 连接预读 Matroska Cues 的 V2 未出现基线的两次索引扩容。两条网络路径均通过打开与跳转复验。长播复测在 Matroska 读包和默认堆提交中定位到剩余增长；关闭包复用主要降低了停播后的内存。本轮内存调查已完成。考虑到开播耗时增加，V2 保留为实验选项。[实播对照](docs/implementation/evidence/P3-02-09-matroska-cues-v2-20261129.md) · [网络与恢复](docs/implementation/evidence/P3-02-10-matroska-cues-v2-network-20261129.md) · [长播内存与停播对照](docs/implementation/evidence/P3-02-11-v2-residual-memory-20261129.md)
 
@@ -36,7 +36,7 @@ dotnet test mpv-winui.slnx -p:Platform=x64 --no-build --no-restore
 
 ## 当前测试包与发布
 
-当前 Windows x64 便携候选是 11 月 21 日的 Veyra 修复版。候选 ZIP、对应源码快照、SHA-256 和 11 月 20 日首个 Veyra 候选均登记在 [发布入口](docs/implementation/release-status.md)。ZIP 保存在本地 `artifacts/`。
+当前 Windows x64 便携候选来自 2026 年 11 月 29 日的主线提交 `4cf4847`。候选 ZIP 和源码快照保存在本地 `artifacts/`，下载路径、SHA-256 和历史候选见[发布入口](docs/implementation/release-status.md)。
 
 生成新的独立测试包（PowerShell 7，仓库根目录）：
 
@@ -67,4 +67,4 @@ pwsh -File build/testing/seal-candidate-package.ps1 -PackageDirectory <返回的
 
 应用默认诊断日志位于 `%LOCALAPPDATA%\MpvShell\logs`，原生媒体日志对网络地址脱敏。“最近打开”保存于 `%LOCALAPPDATA%\MpvShell\recent-history.json`。[持久化记录](docs/implementation/evidence/P2-02-01-recent-history.md)
 
-当前 Veyra 修复候选的实测环境为 Windows 11 10.0.26300 / RTX 3070。最低 Windows 版本、额外硬件、跨屏、触屏和其他 DPI 仍待实机验证。[未验证范围](docs/implementation/phase-3-progress.md#4-独立跟进与未验证范围)
+当前 Veyra 便携候选的实测环境为 Windows 11 10.0.26300 / RTX 3070。最低 Windows 版本、额外硬件、跨屏、触屏和其他 DPI 仍待实机验证。[未验证范围](docs/implementation/phase-3-progress.md#4-独立跟进与未验证范围)

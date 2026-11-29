@@ -5,6 +5,7 @@
 - 当前计划：[Phase 3 工作包与验收标准](../phase-3-plan.md)
 - 当前状态：[Phase 3 进度](../phase-3-progress.md)
 - 候选及历史通过包：[发布入口](../release-status.md)
+- [P3-03 Veyra 主线便携候选与解压版验收（2026-11-29，RTX 3070）](P3-03-03-veyra-candidate-20261129.md)
 - [P3-02 Matroska V2 连播剩余内存与停播包池对照（2026-11-29）](P3-02-11-v2-residual-memory-20261129.md)
 - [P3-02 Matroska 索引预读 V2 网络打开、跳转与恢复（2026-11-29）](P3-02-10-matroska-cues-v2-network-20261129.md)
 - [P3-02 Matroska Cues V2 同片源连播对照（2026-11-29）](P3-02-09-matroska-cues-v2-20261129.md)

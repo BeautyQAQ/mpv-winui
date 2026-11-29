@@ -1,10 +1,23 @@
 # 候选测试包与历史发布入口
 
-> 当前修复候选于 2026-11-21 封包。它已回移 libmpv 同步对象泄漏修复，在 Windows 11 / RTX 3070 完成两轮停播及约 76 分钟流媒体复验。本轮长播内存调查已于 11 月 29 日收口，Matroska V2 保留为实验选项。[候选复验](evidence/P3-02-06-fence-backport-20261121.md) · [内存调查结论](evidence/P3-02-11-v2-residual-memory-20261129.md)
+> 当前 Windows x64 便携候选来自 2026-11-29 的干净主线 `4cf4847`。包内 DLL 固定素材回归与独立解压后的实窗验收均在 Windows 11 / RTX 3070 上通过。[候选验收](evidence/P3-03-03-veyra-candidate-20261129.md)
 
 ## 1. 当前候选及前次记录
 
-### 1.1 当前修复候选（2026-11-21）
+### 当前主线便携候选（2026-11-29）
+
+| 项目 | 验收记录 |
+|---|---|
+| Windows x64 自包含便携包 | [下载 Veyra 候选 ZIP](../../artifacts/candidates/MpvShell-veyra-candidate-20261129-202910-23ca6c.zip)，134,976,144 字节，695 个文件逐项核验 |
+| ZIP SHA-256 | `E05DFA4207750B4C670EB32B217CAC136C0F79E2DFDBF09771B28B92F76F0368` |
+| 冻结源码 | [源码 ZIP](../../artifacts/candidates/MpvShell-veyra-candidate-20261129-202910-23ca6c-source.zip)，329 个文件，干净提交 `4cf484774a11da2e5678d4e81fb3f0c4ddfd0d1d`，SHA-256 `3D06367DF6FFB387D4103A6124BBA0EDB72DBB507F484C7BF68CB76EB4BC401E` |
+| 实测环境 | Windows 11 专业版 `10.0.26300`、RTX 3070、驱动 `32.0.16.2124`。保留已验证的 libmpv 同步对象修复 |
+| 交付回归 | 固定素材 579 项通过、0 失败、2 项旧 Intel 专用场景跳过。[本轮验收](evidence/P3-03-03-veyra-candidate-20261129.md) |
+| 包身份 | [逐项封包核验](../../artifacts/candidates/MpvShell-veyra-candidate-20261129-202910-23ca6c.verification.json) · [独立解压核验](../../artifacts/p3-veyra-candidate-20261129/post-seal-verification.json) |
+
+完整解压后运行 `MpvShell.App.exe`。
+
+### 1.1 同步对象修复候选（2026-11-21）
 
 | 项目 | 当前值 |
 |---|---|

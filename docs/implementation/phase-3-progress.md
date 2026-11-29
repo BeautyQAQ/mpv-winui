@@ -1,7 +1,8 @@
 # Phase 3 实施进度
 
 > 总体状态：进行中；Phase 3 尚未完成。
-> 本轮调查已完成。Matroska Cues 预读 V2 已完成同片源长播对照及直连、EasyTier 两条路径的打开和跳转复验。单次索引预读失败可回退，开播时间增加。已完成默认堆、包池及关闭进程内诊断的实播对照。当前候选为 11 月 21 日的同步对象修复版。[实播对照](evidence/P3-02-09-matroska-cues-v2-20261129.md) · [网络与恢复](evidence/P3-02-10-matroska-cues-v2-network-20261129.md) · [长播内存与停播对照](evidence/P3-02-11-v2-residual-memory-20261129.md)
+> 当前 Veyra 便携候选来自 11 月 29 日的干净主线提交 `4cf4847`，已通过 RTX 3070 本轮发布验收。[候选验收](evidence/P3-03-03-veyra-candidate-20261129.md)
+> Matroska Cues 预读 V2 已完成同片源长播对照及直连、EasyTier 两条路径的打开和跳转复验。单次索引预读失败可回退，开播时间增加。已完成默认堆、包池及关闭进程内诊断的实播对照。[实播对照](evidence/P3-02-09-matroska-cues-v2-20261129.md) · [网络与恢复](evidence/P3-02-10-matroska-cues-v2-network-20261129.md) · [长播内存与停播对照](evidence/P3-02-11-v2-residual-memory-20261129.md)
 > 最后更新：2026-11-29
 > 执行计划：[Phase 3 计划](phase-3-plan.md)
 > 历史记录：[11 月 3 日本机完整回归与故障诊断](evidence/P3-00-03-current-machine-regression.md)；[11 月 3 日最终目录 GUI 验收](evidence/P3-00-02-candidate-final-directory-gui.md)；[10 月 28 日基线与候选包](evidence/P3-00-01-baseline-and-candidate.md)
@@ -65,7 +66,7 @@ Phase 0～Phase 2 已在各自声明范围内通过。2026-10-28 按用户要求
 | 已有阶段验收 | P2-05 历史两配置默认各 525 通过/9 跳过，显式各 534 通过/0 失败/0 跳过，真实 GUI 与生命周期已验 | [P2-05 记录](evidence/P2-05-01-phase-2-acceptance.md)；历史机器结果不替代本轮 |
 | 10 月 28 日回归（旧设备） | 构建均 0 警告/错误；默认各 525/0/9；显式各记录 529 项通过后原生崩溃，整轮失败、退出 1 | `artifacts/p3-00/{default-baseline,explicit-baseline}/`，详见 [旧设备记录](evidence/P3-00-01-baseline-and-candidate.md) |
 | 11 月 3 日本机回归 | 最终两配置构建均 0 警告/错误；默认各 525/0/9，显式各 534/0/0；189 项构建输入及 22 处媒体/清单哈希前后一致，前三次失败另存 | `artifacts/p3-00/closure-20261103-current-machine/full-baseline-verified/`，见 [本机记录](evidence/P3-00-03-current-machine-regression.md) |
-| 当前候选包 | `MpvShell-veyra-fence-fix-20261121-192253-5e3395.zip`，干净 `b0da33c`，含 UI 优化与 libmpv 同步对象修复 | Windows x64 本地候选。大小、哈希和源码快照见 [发布入口](release-status.md) |
+| 当前候选包 | `MpvShell-veyra-candidate-20261129-202910-23ca6c.zip`，干净 `4cf4847`，含播放位置更新优化与 libmpv 同步对象修复 | Windows x64 本地候选。大小、哈希和源码快照见 [发布入口](release-status.md) |
 | 历史包 | 已通过的历史包为 Phase 1，与当前候选分开登记；本次检出缺少该历史 ZIP | [发布状态](release-status.md)；源码已含 Phase 2 不表示旧包内容已更新 |
 | 性能与兼容性 | PERF-02 的 GTX 1060 / UU 本机调查已由用户接受完成；长期与额外硬件范围独立保留 | 完成范围见本机调查，不以候选生成或功能回归关闭其他要求 |
 
@@ -73,11 +74,11 @@ Phase 0～Phase 2 已在各自声明范围内通过。2026-10-28 按用户要求
 
 | 工作包 | 状态 | 开始 | 完成 | 当前结论 |
 |---|---|---|---|---|
-| P3-00 当前版本基线与候选测试包 | 通过（本轮候选范围） | 2026-10-28 | 2026-11-20 | Veyra 候选的两配置回归、交付二进制、最终目录实窗及封包校验通过。[本轮记录](evidence/P3-03-02-veyra-candidate-20261120.md) |
+| P3-00 当前版本基线与候选测试包 | 通过（本轮候选范围） | 2026-10-28 | 2026-11-29 | 主线两配置构建与测试均无失败。交付二进制固定素材回归 579 项通过、2 项旧 Intel 专项跳过。ZIP 解压后 695 个文件校验一致。[本轮记录](evidence/P3-03-03-veyra-candidate-20261129.md) |
 | P3-00 HD 4600 设备跟进 | 完成（本机范围，用户确认收口） | 2026-11-04 | 2026-11-04 | 故障定位、兼容修复、回归、GUI、H.264 常见负载和收尾完成；HEVC 要求不适用，1080p60 限制保留，不再挂本设备待办；见 [完成登记](evidence/P3-00-06-940m-gui-and-h264-acceptance.md#本设备完成登记) |
 | P3-01 性能基线与 PERF-02 对照 | 完成（本机范围，用户接受） | 2026-11-03（本机复测） | 2026-11-03 | GTX 1060 / UU 首轮 23/24 达标、AV1 补测 6/6；4K60 窗口 2/3 达标，用户接受现有结果，首轮失败保留；[完成登记](evidence/P3-01-02-gtx1060-uu-remote-performance.md#6-用户接受与完成登记) |
 | P3-02 稳定性与故障诊断 | 完成（本轮实播与内存调查） | 2026-10-29 | 2026-11-29 | 11 月 29 日基线复现两次分别增加 8 MiB、16 MiB 的 Matroska 索引重分配，V2 的对应追踪窗口均未观察到这两次重分配。[实播对照](evidence/P3-02-09-matroska-cues-v2-20261129.md) |
-| P3-03 最终发布与阶段验收 | 通过（本轮发布范围） | 2026-11-13 | 2026-11-20 | 已登记 Veyra 候选及本轮验收范围。Phase 3 仍进行中。[本轮记录](evidence/P3-03-02-veyra-candidate-20261120.md) |
+| P3-03 最终发布与阶段验收 | 通过（本轮发布范围） | 2026-11-13 | 2026-11-29 | ZIP 解压版完成跳转、停止重播、同进程换片和重启后从最近记录再播，两次正常退出。Phase 3 仍进行中。[本轮记录](evidence/P3-03-03-veyra-candidate-20261129.md) |
 
 验收条件见 [Phase 3 计划](phase-3-plan.md#4-p3-00-本轮验收)。P3-00 的候选包只承接当前功能基线，不代表后续稳定性或整个阶段完成。
 
@@ -133,5 +134,5 @@ Phase 0～Phase 2 已在各自声明范围内通过。2026-10-28 按用户要求
 
 ## 6. 本轮收口（2026-11-29）
 
-1. 当前 Veyra 便携修复候选、源码快照和校验见 [发布入口](release-status.md)。
+1. 当前 Veyra 便携候选、源码快照和校验见 [发布入口](release-status.md)。
 2. Matroska V2 保留为实验选项，停播包池回收归档为可选优化。若日常使用中复现反复换片后内存持续累积、内存耗尽或播放故障，再按具体复现跟进。[实播对照](evidence/P3-02-09-matroska-cues-v2-20261129.md) · [网络与恢复](evidence/P3-02-10-matroska-cues-v2-network-20261129.md) · [长播内存与停播对照](evidence/P3-02-11-v2-residual-memory-20261129.md)
