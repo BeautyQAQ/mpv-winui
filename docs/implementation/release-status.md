@@ -1,6 +1,6 @@
 # 候选测试包与历史发布入口
 
-> 当前修复候选于 2026-11-21 封包。它已回移 libmpv 同步对象泄漏修复，在 Windows 11 / RTX 3070 完成两轮停播及约 76 分钟流媒体复验。进程私有内存仍增长，Phase 3 继续进行。[候选复验](evidence/P3-02-06-fence-backport-20261121.md) · [后续内存调查](evidence/P3-02-08-matroska-index-20261122.md)
+> 当前修复候选于 2026-11-21 封包。它已回移 libmpv 同步对象泄漏修复，在 Windows 11 / RTX 3070 完成两轮停播及约 76 分钟流媒体复验。本轮长播内存调查已于 11 月 29 日收口，Matroska V2 保留为实验选项。[候选复验](evidence/P3-02-06-fence-backport-20261121.md) · [内存调查结论](evidence/P3-02-11-v2-residual-memory-20261129.md)
 
 ## 1. 当前候选及前次记录
 
