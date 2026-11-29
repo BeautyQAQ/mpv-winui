@@ -41,7 +41,8 @@
             </Grid>
         </DataTemplate>
     </Page.Resources>
-    <Grid x:Name="RootGrid" Background="Black" PointerExited="OnRootPointerExited">
+    <Grid x:Name="RootGrid" Background="Black" PointerExited="OnRootPointerExited"
+          AllowDrop="True" DragOver="OnMediaDragOver" Drop="OnMediaDrop">
         <VisualStateManager.VisualStateGroups>
             <VisualStateGroup>
                 <VisualState x:Name="CompactTransport">

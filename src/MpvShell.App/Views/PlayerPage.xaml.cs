@@ -15,7 +15,9 @@ using MpvShell.App.ViewModels;
 using MpvShell.Player.Abstractions.Models;
 using MpvShell.Player.LibMpv;
 using MpvShell.Rendering.WinUI;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
+using Windows.Storage;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace MpvShell.App.Views;
@@ -34,6 +36,7 @@ public sealed partial class PlayerPage : Page
     private bool _speedMenuOpen;
     private bool _openMediaFlyoutOpen;
     private bool _filePickerOpen;
+    private long _dropRequest;
     private bool _windowActive = true;
     private bool _pointerOverControls;
     private bool _isMousePointer;
@@ -319,6 +322,50 @@ public sealed partial class PlayerPage : Page
         ViewModel.UrlText = source;
         await ViewModel.OpenUrlCommand.ExecuteAsync(null);
         if (_ready && _releaseTask is null) RestartAutoHideTimer();
+    }
+
+    private bool CanOpenDroppedFile => _ready && !ViewModel.IsStopping && !ViewModel.HasTerminalFailure;
+
+    private bool CanAcceptDrop(DragEventArgs e) =>
+        CanOpenDroppedFile && (e.AllowedOperations & DataPackageOperation.Copy) != 0 &&
+        e.DataView.Contains(StandardDataFormats.StorageItems);
+
+    private void OnMediaDragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = CanAcceptDrop(e) ? DataPackageOperation.Copy : DataPackageOperation.None;
+        e.Handled = true;
+    }
+
+    private async void OnMediaDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        e.AcceptedOperation = DataPackageOperation.None;
+        if (!CanAcceptDrop(e)) return;
+
+        var request = ++_dropRequest;
+        var mediaVersion = ViewModel.MediaOperationVersion;
+        // 读取外部文件列表时，另一次拖放、打开、停止或页面卸载均可使此次请求过期。
+        bool IsCurrent() => CanOpenDroppedFile && request == _dropRequest && mediaVersion == ViewModel.MediaOperationVersion;
+        try
+        {
+            string path;
+            var deferral = e.GetDeferral();
+            try
+            {
+                var items = await e.DataView.GetStorageItemsAsync();
+                if (!IsCurrent() || items.Count != 1 || items[0] is not StorageFile file ||
+                    !Path.IsPathFullyQualified(file.Path)) return;
+                path = file.Path;
+                e.AcceptedOperation = DataPackageOperation.Copy;
+            }
+            finally { deferral.Complete(); }
+
+            await OpenMediaAsync(path);
+        }
+        catch (Exception ex)
+        {
+            if (IsCurrent()) ViewModel.ReportError($"打开拖入的文件失败：{ex.Message}");
+        }
     }
 
     private async void OnOpenFileClicked(object sender, RoutedEventArgs e)

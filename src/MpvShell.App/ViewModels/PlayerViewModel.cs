@@ -29,6 +29,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private long _positionVersion;
     private SeekEstimate? _pendingSeekEstimate;
     private long _mediaVersion;
+    internal long MediaOperationVersion => _mediaVersion;
     private long _transportVersion;
     private long _speedVersion;
     private CancellationTokenSource? _loadCts;
