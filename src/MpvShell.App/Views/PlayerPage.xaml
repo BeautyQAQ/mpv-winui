@@ -25,10 +25,14 @@
             <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
             <Setter Property="Margin" Value="0,12,0,0" />
         </Style>
-        <Style TargetType="ListViewItem">
+        <Style x:Key="PlayerListItemStyle" TargetType="ListViewItem">
             <Setter Property="MinHeight" Value="48" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
+        <Style TargetType="ListViewItem" BasedOn="{StaticResource PlayerListItemStyle}" />
+        <MenuFlyout x:Key="RecentItemMenu" Opened="OnRecentItemMenuOpened" Closed="OnMenuClosed">
+            <MenuFlyoutItem Text="从最近打开中移除" Click="OnRemoveRecentItemClicked" />
+        </MenuFlyout>
         <DataTemplate x:Key="TrackOptionTemplate">
             <Grid Padding="4,8" ColumnSpacing="10" ToolTipService.ToolTip="{Binding Label}" AutomationProperties.Name="{Binding AccessibleLabel}">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="24" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
@@ -210,6 +214,11 @@
                                 <TextBlock Text="{Binding RecentHistoryMessage}" Foreground="{ThemeResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                            Visibility="{Binding RecentHistoryMessageVisibility}" />
                                 <ListView ItemsSource="{Binding RecentItems}" IsItemClickEnabled="True" ItemClick="OnRecentMediaClicked" SelectionMode="None" AutomationProperties.Name="最近打开列表">
+                                    <ListView.ItemContainerStyle>
+                                        <Style TargetType="ListViewItem" BasedOn="{StaticResource PlayerListItemStyle}">
+                                            <Setter Property="ContextFlyout" Value="{StaticResource RecentItemMenu}" />
+                                        </Style>
+                                    </ListView.ItemContainerStyle>
                                     <ListView.ItemTemplate><DataTemplate x:DataType="vm:RecentMediaItem">
                                         <StackPanel Spacing="2" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Tooltip}"
                                                     AutomationProperties.Name="{x:Bind AccessibleLabel, Mode=OneWay}">
@@ -265,7 +274,7 @@
                                 </Button>
                                 <Button Content="{Binding SpeedLabel}" IsEnabled="{Binding CanChangeSpeed}" Style="{StaticResource TransportButton}" AutomationProperties.Name="播放倍速" ToolTipService.ToolTip="播放速度">
                                     <Button.Flyout>
-                                        <MenuFlyout Opened="OnSpeedMenuOpened" Closed="OnSpeedMenuClosed">
+                                        <MenuFlyout Opened="OnMenuOpened" Closed="OnMenuClosed">
                                             <MenuFlyoutItem Text="0.25×" Tag="0.25" Click="OnSpeedClicked" />
                                             <MenuFlyoutItem Text="0.5×" Tag="0.5" Click="OnSpeedClicked" />
                                             <MenuFlyoutItem Text="0.75×" Tag="0.75" Click="OnSpeedClicked" />

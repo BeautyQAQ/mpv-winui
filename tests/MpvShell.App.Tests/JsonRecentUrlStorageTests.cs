@@ -165,6 +165,32 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task Remove_should_persist_only_the_selected_entry_removal_and_discard_its_progress()
+    {
+        var store = CreateStore();
+        var movie = Path.Combine(_directory, "Movie.mkv");
+        var other = Path.Combine(_directory, "movie.mkv");
+        const string url = "https://example.com/movie.mkv";
+        await store.AddAsync(other);
+        await store.SaveResumePositionAsync(other, 37);
+        await store.AddAsync(movie);
+        await store.SaveResumePositionAsync(movie, 24);
+        await store.AddAsync(url);
+
+        var removing = CreateStore();
+        await removing.RemoveAsync(movie);
+        await removing.SaveResumePositionAsync(movie, 45);
+        var restarted = CreateStore();
+        await restarted.InitializeAsync();
+
+        restarted.Entries.Should().Equal(new RecentMediaEntry(url), new RecentMediaEntry(other, 37));
+        using var document = JsonDocument.Parse(await File.ReadAllBytesAsync(HistoryPath));
+        document.RootElement.GetProperty("positions").TryGetProperty(movie, out _).Should().BeFalse();
+        await restarted.AddAsync(movie);
+        restarted.Entries[0].Should().Be(new RecentMediaEntry(movie));
+    }
+
+    [Fact]
     public async Task Clear_should_survive_restart_and_ignore_unrelated_old_backup()
     {
         var store = CreateStore();

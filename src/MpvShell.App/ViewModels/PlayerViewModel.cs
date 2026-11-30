@@ -330,6 +330,15 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
 
     internal Task OpenRecentAsync(string source) => OpenSourceAsync(source, resume: true);
 
+    internal Task RemoveRecentHistoryItemAsync(string source)
+    {
+        if (_disposed || _closing) return Task.CompletedTask;
+        // 只阻止正在打开的同一条目重新写入历史，其他媒体的加载照常记录。
+        if (_openingSource == source) _historyVersion++;
+        if (_resumeSource == source) _resumeSource = null;
+        return StartHistoryOperation(() => _recentUrlStore.RemoveAsync(source), _historyVersion);
+    }
+
     private async Task OpenSourceAsync(string source, bool resume)
     {
         if (_disposed || _closing || HasTerminalFailure || IsStopping || string.IsNullOrWhiteSpace(source)) return;

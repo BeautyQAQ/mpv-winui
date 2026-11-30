@@ -85,6 +85,22 @@ public sealed class RecentUrlStore
         finally { _gate.Release(); }
     }
 
+    public async Task RemoveAsync(string source, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var remaining = _entries.Where(entry => entry.Source != source).ToArray();
+            if (remaining.Length == _entries.Length && !_hasUnsavedChanges) return;
+
+            _entries = remaining;
+            await PersistCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task ClearAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

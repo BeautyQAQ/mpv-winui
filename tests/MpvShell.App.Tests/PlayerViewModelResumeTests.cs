@@ -97,6 +97,35 @@ public sealed class PlayerViewModelResumeTests
     }
 
     [Fact]
+    public async Task Removing_the_playing_movie_should_preserve_playback_and_other_progress_through_close_and_reopen()
+    {
+        var history = new RecentUrlStore();
+        await history.AddAsync(Next);
+        await history.SaveResumePositionAsync(Next, 36);
+        var backend = new EventPublishingBackend();
+        await using (var vm = Create(backend, history))
+        {
+            var ui = Channel.CreateUnbounded<Action>();
+            vm.SetUiDispatcher(action => ui.Writer.TryWrite(action));
+            await vm.InitializeAsync();
+            await vm.OpenRecentAsync(Movie);
+            await ApplyAsync(backend, ui, new PlaybackStateChanged(Active(Movie, 42, 120)));
+            var playing = vm.State;
+            await vm.RemoveRecentHistoryItemAsync(Movie);
+            vm.State.Should().Be(playing);
+        }
+
+        history.Items.Should().Equal(Next);
+        (await history.GetResumePositionAsync(Next)).Should().Be(36);
+        await using var reopened = Create(new EventPublishingBackend(), history);
+        reopened.UrlText = Movie;
+        await reopened.OpenUrlCommand.ExecuteAsync(null);
+        await reopened.WaitForRecentHistoryAsync();
+        history.Items.Should().Equal(Movie, Next);
+        (await history.GetResumePositionAsync(Movie)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Replacing_a_pending_resume_should_cancel_the_old_seek_and_keep_the_new_movie()
     {
         var history = new RecentUrlStore();

@@ -118,6 +118,27 @@ public sealed class RecentUrlStoreTests
     }
 
     [Fact]
+    public async Task Removing_a_missing_entry_should_only_write_when_retrying_an_unsaved_change()
+    {
+        const string target = "https://example.com/old.mp4";
+        var storage = new FakeStorage { StoredItems = [target] };
+        var store = new RecentUrlStore(storage);
+        await store.RemoveAsync("https://example.com/other.mp4");
+        storage.WrittenSnapshots.Should().BeEmpty();
+
+        storage.Write = (_, _) => Task.FromException(new IOException());
+        await store.RemoveAsync(target);
+        store.Items.Should().BeEmpty();
+        store.PersistenceError.Should().Contain("未能保存");
+        storage.StoredItems.Should().Equal(target);
+
+        storage.Write = null;
+        await store.RemoveAsync(target);
+        store.PersistenceError.Should().BeNull();
+        storage.StoredItems.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Clear_before_initialization_should_persist_empty_history()
     {
         var storage = new FakeStorage { StoredItems = ["https://example.com/old.mp4"] };

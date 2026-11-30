@@ -33,7 +33,7 @@ public sealed partial class PlayerPage : Page
     private bool _initializeRequested;
     private bool _ready;
     private bool _updatingSliders;
-    private bool _speedMenuOpen;
+    private MenuFlyout? _openMenu;
     private bool _openMediaFlyoutOpen;
     private bool _filePickerOpen;
     private long _dropRequest;
@@ -159,7 +159,7 @@ public sealed partial class PlayerPage : Page
             CreateTimers();
             SyncSliders();
             // 无鼠标点击的启动播放也能接收空格、Tab 和 F11；不抢占已打开的交互界面。
-            if (!_filePickerOpen && !_openMediaFlyoutOpen && !_speedMenuOpen && ViewModel.State.CurrentOverlay == OverlayKind.None)
+            if (!_filePickerOpen && !_openMediaFlyoutOpen && _openMenu is null && ViewModel.State.CurrentOverlay == OverlayKind.None)
                 Focus(FocusState.Programmatic);
 #if DEBUG
             Diagnostics.AppRecoveryProbe.NotifyPageReady(this);
@@ -450,22 +450,36 @@ public sealed partial class PlayerPage : Page
         if (_ready && _releaseTask is null) RestartAutoHideTimer();
     }
 
+    private void OnRecentItemMenuOpened(object sender, object e)
+    {
+        var menu = (MenuFlyout)sender;
+        // 打开菜单时固定目标，异步历史刷新可能重新排列列表容器。
+        menu.Items[0].Tag = (menu.Target as ListViewItem)?.Content;
+        OnMenuOpened(sender, e);
+    }
+
+    private async void OnRemoveRecentItemClicked(object sender, RoutedEventArgs e)
+    {
+        if (_ready && _releaseTask is null && sender is MenuFlyoutItem { Tag: RecentMediaItem item })
+            await ViewModel.RemoveRecentHistoryItemAsync(item.Source);
+    }
+
     private async void OnTrackOptionClicked(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is TrackOption option) await ViewModel.SelectTrackOptionCommand.ExecuteAsync(option);
     }
 
-    private void OnSpeedMenuOpened(object sender, object e)
+    private void OnMenuOpened(object sender, object e)
     {
-        _speedMenuOpen = true;
+        _openMenu = (MenuFlyout)sender;
         CancelInputInteractions();
         _autoHideTimer?.Stop();
         ViewModel.RevealControls();
     }
 
-    private void OnSpeedMenuClosed(object sender, object e)
+    private void OnMenuClosed(object sender, object e)
     {
-        _speedMenuOpen = false;
+        if (ReferenceEquals(_openMenu, sender)) _openMenu = null;
         RestartAutoHideTimer();
     }
 
@@ -615,7 +629,7 @@ public sealed partial class PlayerPage : Page
 
     private void OnVideoDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (ViewModel.State.CurrentOverlay != OverlayKind.None || _speedMenuOpen || _openMediaFlyoutOpen) return;
+        if (ViewModel.State.CurrentOverlay != OverlayKind.None || _openMenu is not null || _openMediaFlyoutOpen) return;
         ToggleFullscreen();
         e.Handled = true;
     }
@@ -660,7 +674,7 @@ public sealed partial class PlayerPage : Page
             });
             return;
         }
-        if (e.Key == VirtualKey.F11 && !_speedMenuOpen && !_openMediaFlyoutOpen)
+        if (e.Key == VirtualKey.F11 && _openMenu is null && !_openMediaFlyoutOpen)
         {
             ToggleFullscreen();
             e.Handled = true;
@@ -669,7 +683,7 @@ public sealed partial class PlayerPage : Page
         if (e.Key != VirtualKey.Escape) return;
         var isFullscreen = ((App)Application.Current).MainWindowInstance!.AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen;
         var action = PlayerChromePolicy.ResolveEscape(ViewModel.HasActiveInteraction, ViewModel.HasTimelinePreview,
-            _speedMenuOpen || _openMediaFlyoutOpen || _filePickerOpen, ViewModel.State.CurrentOverlay != OverlayKind.None, isFullscreen);
+            _openMenu is not null || _openMediaFlyoutOpen || _filePickerOpen, ViewModel.State.CurrentOverlay != OverlayKind.None, isFullscreen);
         switch (action)
         {
             case PlayerEscapeAction.CancelInteraction: CancelInputInteractions(); break;
@@ -689,7 +703,7 @@ public sealed partial class PlayerPage : Page
         if ((Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0 ||
             (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0) return;
         var focusedControl = FocusManager.GetFocusedElement(XamlRoot);
-        if (e.Handled || focusedControl is TextBox or MenuFlyoutItemBase || _speedMenuOpen || _openMediaFlyoutOpen || ViewModel.State.CurrentOverlay != OverlayKind.None) return;
+        if (e.Handled || focusedControl is TextBox or MenuFlyoutItemBase || _openMenu is not null || _openMediaFlyoutOpen || ViewModel.State.CurrentOverlay != OverlayKind.None) return;
         if (!_ready) return;
         if (e.Key == VirtualKey.Space && focusedControl is not ButtonBase && focusedControl is not Slider)
         {
@@ -923,7 +937,7 @@ public sealed partial class PlayerPage : Page
             (focused is TextBox || focused.FocusState == FocusState.Keyboard);
         return PlayerChromePolicy.CanAutoHide(new(_ready, _windowActive, ViewModel.State.IsPlaying,
             ViewModel.State.IsStopped, ViewModel.State.CurrentOverlay != OverlayKind.None,
-            ViewModel.HasActiveInteraction, ViewModel.HasTimelinePreview, _speedMenuOpen || _openMediaFlyoutOpen || _filePickerOpen || ViewModel.IsLoading || ViewModel.IsBuffering,
+            ViewModel.HasActiveInteraction, ViewModel.HasTimelinePreview, _openMenu is not null || _openMediaFlyoutOpen || _filePickerOpen || ViewModel.IsLoading || ViewModel.IsBuffering,
             _pointerOverControls, keyboardFocus, _pressedPointers.Count > 0,
             ((MainWindow)((App)Application.Current).MainWindowInstance!).IsTitleBarInteracting));
     }

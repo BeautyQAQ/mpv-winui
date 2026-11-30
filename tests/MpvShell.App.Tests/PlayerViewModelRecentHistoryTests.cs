@@ -183,6 +183,33 @@ public sealed class PlayerViewModelRecentHistoryTests
         vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4");
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Removing_a_row_during_load_should_only_suppress_history_for_the_matching_open(bool sameSource) => SingleThreadTestContext.RunAsync(async () =>
+    {
+        const string removed = "https://media.example/removed.mp4";
+        const string other = "https://media.example/other.mp4";
+        var opening = sameSource ? removed : other;
+        var blocked = new BlockedMediaOperation("load");
+        var storage = new TestStorage { InitialItems = [removed] };
+        await using var vm = CreateViewModel(blocked.Backend, storage);
+        await vm.InitializeAsync();
+        await vm.WaitForRecentHistoryAsync();
+
+        var loading = OpenAsync(vm, opening);
+        await vm.RemoveRecentHistoryItemAsync(removed);
+        blocked.LoadToken.IsCancellationRequested.Should().BeFalse();
+        blocked.Complete();
+        await loading;
+        await vm.WaitForRecentHistoryAsync();
+
+        vm.State.CurrentUrl.Should().Be(opening);
+        string[] expected = sameSource ? [] : [other];
+        vm.RecentItems.Select(item => item.Source).Should().Equal(expected);
+        vm.RecentEmptyVisibility.Should().Be(sameSource ? Visibility.Visible : Visibility.Collapsed);
+    });
+
     [Fact]
     public Task A_slow_save_should_not_block_stop_or_a_new_open_or_replace_its_error() => SingleThreadTestContext.RunAsync(async () =>
     {
