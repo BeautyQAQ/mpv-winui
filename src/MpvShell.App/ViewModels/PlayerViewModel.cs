@@ -22,6 +22,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private string _urlText = string.Empty;
     private Action<Action> _dispatchToUi = action => action();
     private readonly SemaphoreSlim _initializationGate = new(1, 1);
+    private readonly SemaphoreSlim _muteGate = new(1, 1);
     private readonly object _disposalGate = new();
     private Task? _disposeTask;
     private bool _disposed;
@@ -466,19 +467,22 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         finally { NotifyInteractionProperties(); }
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ToggleMuteAsync()
     {
-        if (_disposed || _terminalFailure is not null) return;
+        // 两次独立按键按顺序取反，即使第一次设置仍在等待后端回复。
+        await _muteGate.WaitAsync();
         try
         {
+            if (_disposed || _terminalFailure is not null) return;
             var muted = !State.IsMuted;
             await _backend.SetMuteAsync(muted, CancellationToken.None);
             if (_disposed || _terminalFailure is not null) return;
             State = State with { IsMuted = muted };
             ErrorMessage = null;
         }
-        catch (Exception ex) { ReportError(ex.Message); }
+        catch (Exception ex) { if (!_disposed && _terminalFailure is null) ReportError(ex.Message); }
+        finally { _muteGate.Release(); }
     }
 
     [RelayCommand]

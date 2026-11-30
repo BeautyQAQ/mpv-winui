@@ -118,6 +118,96 @@ public sealed class PlayerViewModelInteractionTests
     }
 
     [Theory]
+    [InlineData(50, 5, 65)]
+    [InlineData(50, -5, 35)]
+    [InlineData(88, 5, 100)]
+    [InlineData(12, -5, 0)]
+    public async Task Repeated_volume_steps_should_accumulate_within_bounds_and_submit_at_the_first_deadline(
+        int initial, int step, int expected)
+    {
+        var calls = new List<int>();
+        var backend = new EventPublishingBackend { VolumeHandler = (value, _) => { calls.Add(value); return Task.CompletedTask; } };
+        var clock = new InteractionTestClock();
+        await using var vm = CreateViewModel(backend, clock);
+        vm.State = vm.State with { Volume = initial };
+
+        vm.QueueVolumeStep(step);
+        clock.Advance(50);
+        vm.QueueVolumeStep(step);
+        clock.Advance(49);
+        vm.QueueVolumeStep(step);
+        await vm.ProcessInteractionTickAsync();
+        calls.Should().BeEmpty();
+        vm.VolumeValue.Should().Be(expected);
+        vm.State.Volume.Should().Be(initial);
+
+        clock.Advance(1);
+        await vm.ProcessInteractionTickAsync();
+        clock.Advance(100);
+        await vm.ProcessInteractionTickAsync();
+        calls.Should().Equal(expected);
+        vm.State.Volume.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Volume_steps_should_build_on_the_in_flight_target_even_if_an_older_state_arrives()
+    {
+        var calls = new List<int>();
+        var firstReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new EventPublishingBackend
+        {
+            VolumeHandler = (value, _) =>
+            {
+                calls.Add(value);
+                return calls.Count == 1 ? firstReply.Task : Task.CompletedTask;
+            },
+        };
+        var clock = new InteractionTestClock();
+        await using var vm = CreateViewModel(backend, clock);
+        vm.QueueVolumeStep(5);
+        clock.Advance(100);
+        var first = vm.ProcessInteractionTickAsync();
+        vm.State = vm.State with { Volume = 45 };
+        var inFlightDisplay = vm.VolumeValue;
+        vm.QueueVolumeStep(5);
+        firstReply.SetResult();
+        await first;
+
+        inFlightDisplay.Should().Be(55);
+        vm.VolumeValue.Should().Be(60);
+        clock.Advance(100);
+        await vm.ProcessInteractionTickAsync();
+        calls.Should().Equal(55, 60);
+        vm.State.Volume.Should().Be(60);
+    }
+
+    [Fact]
+    public async Task Two_rapid_mute_commands_should_mute_then_unmute_after_the_first_reply()
+    {
+        var calls = new List<bool>();
+        var firstReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new EventPublishingBackend
+        {
+            MuteHandler = (muted, _) =>
+            {
+                calls.Add(muted);
+                return calls.Count == 1 ? firstReply.Task : Task.CompletedTask;
+            },
+        };
+        await using var vm = CreateViewModel(backend);
+        var first = vm.ToggleMuteCommand.ExecuteAsync(null);
+        var second = vm.ToggleMuteCommand.ExecuteAsync(null);
+        var callsBeforeReply = calls.ToArray();
+        firstReply.SetResult();
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(5));
+
+        callsBeforeReply.Should().Equal(true);
+        calls.Should().Equal(true, false);
+        vm.State.IsMuted.Should().BeFalse();
+        vm.State.Volume.Should().Be(50);
+    }
+
+    [Theory]
     [InlineData("cancel")]
     [InlineData("stop")]
     [InlineData("load")]

@@ -18,6 +18,7 @@ public sealed class PlaybackInteractionCoordinator
     private double? _gestureVolumeTarget;
     private ScheduledInteraction? _pendingSeek;
     private ScheduledInteraction? _pendingVolume;
+    private InteractionRequest? _submittedVolume;
     private DateTimeOffset? _feedbackExpires;
 
     public PlaybackInteractionCoordinator(TimeProvider? timeProvider = null) =>
@@ -25,7 +26,7 @@ public sealed class PlaybackInteractionCoordinator
 
     public double? TimelinePreview => _scrubTarget ?? _pendingSeek?.Request.Value ?? _hoverTarget;
     public double? TimelineTarget => _scrubTarget ?? _pendingSeek?.Request.Value;
-    public double? VolumePreview => _gestureVolumeTarget ?? _pendingVolume?.Request.Value;
+    public double? VolumePreview => _gestureVolumeTarget ?? _pendingVolume?.Request.Value ?? _submittedVolume?.Value;
     public string FeedbackText { get; private set; } = string.Empty;
     public bool HasActiveInteraction => _isScrubbing || _isGesturing || _pendingSeek is not null || _pendingVolume is not null;
 
@@ -89,11 +90,12 @@ public sealed class PlaybackInteractionCoordinator
             _timeProvider.GetUtcNow() + TimeSpan.FromMilliseconds(180));
     }
 
-    public void QueueVolumeChange(PlaybackState state, double volume)
+    public void QueueVolumeChange(PlaybackState state, double volume, bool keepDeadline = false)
     {
         if (!double.IsFinite(volume) || state.CurrentOverlay != OverlayKind.None || _isScrubbing || _isGesturing) return;
-        _pendingVolume = new(CreateRequest(PlayerGesture.Volume, Math.Clamp(volume, 0, 100)),
-            _timeProvider.GetUtcNow() + TimeSpan.FromMilliseconds(100));
+        // 连按方向键时按首个按键的期限提交，按住也能听到音量逐步变化。
+        var due = keepDeadline && _pendingVolume is not null ? _pendingVolume.Due : _timeProvider.GetUtcNow() + TimeSpan.FromMilliseconds(100);
+        _pendingVolume = new(CreateRequest(PlayerGesture.Volume, Math.Clamp(volume, 0, 100)), due);
     }
 
     public bool BeginVideoGesture(PlaybackState state)
@@ -164,11 +166,13 @@ public sealed class PlaybackInteractionCoordinator
 
     public void MarkSubmitted(InteractionRequest request)
     {
+        if (request.Kind == PlayerGesture.Volume) _submittedVolume = request;
         if (IsLatest(request)) FeedbackText = request.Kind == PlayerGesture.Seek ? "正在跳转…" : "正在调整音量…";
     }
 
     public void Complete(InteractionRequest request, string message)
     {
+        if (_submittedVolume == request) _submittedVolume = null;
         if (!IsLatest(request)) return;
         FeedbackText = message;
         _feedbackExpires = _timeProvider.GetUtcNow() + TimeSpan.FromMilliseconds(1500);
@@ -190,6 +194,7 @@ public sealed class PlaybackInteractionCoordinator
         _gesture = PlayerGesture.None;
         _scrubTarget = _hoverTarget = _gestureVolumeTarget = null;
         _pendingSeek = _pendingVolume = null;
+        _submittedVolume = null;
         _feedbackExpires = null;
         FeedbackText = string.Empty;
     }

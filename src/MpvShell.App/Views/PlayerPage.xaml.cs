@@ -733,8 +733,7 @@ public sealed partial class PlayerPage : Page
     {
         if (_releaseTask is not null) return;
         // Alt+Space 属于窗口系统菜单，Ctrl/Alt 组合键不可兼作播放快捷键。
-        if ((Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0 ||
-            (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0) return;
+        if (IsKeyDown(VirtualKey.Menu) || IsKeyDown(VirtualKey.Control)) return;
         var focusedControl = FocusManager.GetFocusedElement(XamlRoot);
         if (e.Handled || focusedControl is TextBox or MenuFlyoutItemBase || _openMenu is not null || _openMediaFlyoutOpen || ViewModel.State.CurrentOverlay != OverlayKind.None) return;
         if (!_ready) return;
@@ -749,8 +748,26 @@ public sealed partial class PlayerPage : Page
             if (ViewModel.HasActiveInteraction) _interactionFocusOwner = focusedControl;
             e.Handled = true;
         }
+        else if (e.Key is VirtualKey.Up or VirtualKey.Down or VirtualKey.M &&
+            ReferenceEquals(focusedControl, this) && !_filePickerOpen && !ViewModel.State.IsStopped && ViewModel.CanAdjustVolume &&
+            !IsKeyDown(VirtualKey.Shift) && !IsKeyDown(VirtualKey.LeftWindows) && !IsKeyDown(VirtualKey.RightWindows))
+        {
+            e.Handled = true;
+            if (e.Key == VirtualKey.M)
+            {
+                if (!e.KeyStatus.WasKeyDown) await ViewModel.ToggleMuteCommand.ExecuteAsync(null);
+            }
+            else
+            {
+                ViewModel.QueueVolumeStep(e.Key == VirtualKey.Up ? 5 : -5);
+                if (ViewModel.HasActiveInteraction) _interactionFocusOwner = focusedControl;
+            }
+        }
         RestartAutoHideTimer();
     }
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
