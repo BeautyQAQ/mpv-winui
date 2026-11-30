@@ -31,6 +31,7 @@
         </Style>
         <Style TargetType="ListViewItem" BasedOn="{StaticResource PlayerListItemStyle}" />
         <MenuFlyout x:Key="RecentItemMenu" Opened="OnRecentItemMenuOpened" Closed="OnMenuClosed">
+            <MenuFlyoutItem Text="从头播放" Visibility="{Binding ResumeVisibility, FallbackValue=Collapsed}" Click="OnStartRecentFromBeginningClicked" />
             <MenuFlyoutItem Text="从最近打开中移除" Click="OnRemoveRecentItemClicked" />
         </MenuFlyout>
         <DataTemplate x:Key="TrackOptionTemplate">

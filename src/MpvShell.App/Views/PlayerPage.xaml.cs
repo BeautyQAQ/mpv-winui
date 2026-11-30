@@ -480,13 +480,20 @@ public sealed partial class PlayerPage : Page
     {
         var menu = (MenuFlyout)sender;
         // 打开菜单时固定目标，异步历史刷新可能重新排列列表容器。
-        menu.Items[0].Tag = (menu.Target as ListViewItem)?.Content;
+        var target = (menu.Target as ListViewItem)?.Content as RecentMediaItem;
+        foreach (var command in menu.Items) command.DataContext = target;
         OnMenuOpened(sender, e);
+    }
+
+    private async void OnStartRecentFromBeginningClicked(object sender, RoutedEventArgs e)
+    {
+        if (_ready && _releaseTask is null && sender is MenuFlyoutItem { DataContext: RecentMediaItem item })
+            await ViewModel.StartRecentFromBeginningAsync(item.Source);
     }
 
     private async void OnRemoveRecentItemClicked(object sender, RoutedEventArgs e)
     {
-        if (_ready && _releaseTask is null && sender is MenuFlyoutItem { Tag: RecentMediaItem item })
+        if (_ready && _releaseTask is null && sender is MenuFlyoutItem { DataContext: RecentMediaItem item })
             await ViewModel.RemoveRecentHistoryItemAsync(item.Source);
     }
 

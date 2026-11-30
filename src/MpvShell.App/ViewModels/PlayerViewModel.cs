@@ -325,10 +325,14 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
 
     public Task SeekToAsync(double seconds) => ExecuteSeekAsync(seconds, isRelative: false);
 
-    [RelayCommand]
-    private Task OpenUrlAsync() => OpenSourceAsync(UrlText, resume: false);
+    private enum OpenMode { Direct, ResumeRecent, RestartRecent }
 
-    internal Task OpenRecentAsync(string source) => OpenSourceAsync(source, resume: true);
+    [RelayCommand]
+    private Task OpenUrlAsync() => OpenSourceAsync(UrlText, OpenMode.Direct);
+
+    internal Task OpenRecentAsync(string source) => OpenSourceAsync(source, OpenMode.ResumeRecent);
+
+    internal Task StartRecentFromBeginningAsync(string source) => OpenSourceAsync(source, OpenMode.RestartRecent);
 
     internal Task RemoveRecentHistoryItemAsync(string source)
     {
@@ -339,13 +343,15 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         return StartHistoryOperation(() => _recentUrlStore.RemoveAsync(source), _historyVersion);
     }
 
-    private async Task OpenSourceAsync(string source, bool resume)
+    private async Task OpenSourceAsync(string source, OpenMode mode)
     {
         if (_disposed || _closing || HasTerminalFailure || IsStopping || string.IsNullOrWhiteSpace(source)) return;
 
         source = source.Trim();
-        if (resume) UrlText = source;
-        SaveCurrentResumePosition();
+        if (mode != OpenMode.Direct) UrlText = source;
+        // 同片重看可能打开失败，成功前保留最近列表中已有的进度。
+        if (mode != OpenMode.RestartRecent || _resumeSource != source)
+            SaveCurrentResumePosition();
         var previousSource = _resumeSource;
         _resumeSource = null;
         var version = BeginMediaOperation();
@@ -360,7 +366,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         IsLoading = true;
         try
         {
-            await LoadUrlAsync(source, version, historyVersion, resume, loadCts.Token);
+            await LoadUrlAsync(source, version, historyVersion, mode, loadCts.Token);
             if (!IsCurrentMediaOperation(version)) return;
             ErrorMessage = null;
         }
@@ -772,7 +778,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private bool IsCurrentTransportOperation(long version) =>
         !_disposed && !HasTerminalFailure && version == _transportVersion;
 
-    private async Task LoadUrlAsync(string url, long version, long historyVersion, bool resume, CancellationToken cancellationToken)
+    private async Task LoadUrlAsync(string url, long version, long historyVersion, OpenMode mode, CancellationToken cancellationToken)
     {
         // 切换媒体时清除旧文件的缓冲状态；新文件的状态仍由后端事件决定。
         IsBuffering = false;
@@ -794,9 +800,9 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         // 保存属于已成功打开的媒体；不使用加载取消令牌，也不等待磁盘后回填旧媒体状态。
         if (SuppressRecentMediaRecording || historyVersion != _historyVersion || _closing) return;
         _resumeSource = url;
-        var savedPosition = resume && Path.IsPathFullyQualified(url)
+        var savedPosition = mode == OpenMode.ResumeRecent && Path.IsPathFullyQualified(url)
             ? _recentUrlStore.GetResumePositionAsync(url, cancellationToken) : null;
-        _ = StartHistoryOperation(() => _recentUrlStore.AddAsync(url, CancellationToken.None), historyVersion);
+        _ = StartHistoryOperation(() => _recentUrlStore.RecordOpenAsync(url, resetPosition: mode == OpenMode.RestartRecent), historyVersion);
         if (savedPosition is not null)
         {
             try

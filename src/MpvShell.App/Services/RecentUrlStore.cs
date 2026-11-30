@@ -35,7 +35,10 @@ public sealed class RecentUrlStore
         finally { _gate.Release(); }
     }
 
-    public async Task AddAsync(string url, CancellationToken cancellationToken = default)
+    public Task AddAsync(string url, CancellationToken cancellationToken = default) =>
+        RecordOpenAsync(url, resetPosition: false, cancellationToken);
+
+    internal async Task RecordOpenAsync(string url, bool resetPosition, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -44,7 +47,7 @@ public sealed class RecentUrlStore
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsValidSource(url)) return;
 
-            var existing = _entries.FirstOrDefault(entry => entry.Source == url);
+            var existing = resetPosition ? null : _entries.FirstOrDefault(entry => entry.Source == url);
             _entries = _entries.Where(entry => entry.Source != url).Prepend(existing ?? new RecentMediaEntry(url))
                 .Take(MaximumItems).ToArray();
             await PersistCoreAsync(cancellationToken).ConfigureAwait(false);

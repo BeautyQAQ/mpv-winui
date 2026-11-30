@@ -34,6 +34,100 @@ public sealed class PlayerViewModelResumeTests
         seeks.Should().Equal((Movie, 38.75));
     }
 
+    [Fact]
+    public async Task Starting_over_should_clear_only_the_selected_position_and_resume_from_new_progress_after_close()
+    {
+        var history = new RecentUrlStore();
+        await history.AddAsync(Next);
+        await history.SaveResumePositionAsync(Next, 42);
+        await history.AddAsync(Movie);
+        await history.SaveResumePositionAsync(Movie, 65);
+        var seeks = new List<(string Source, double Position)>();
+        var backend = new EventPublishingBackend
+        {
+            ResumeHandler = (source, seconds, _) => { seeks.Add((source, seconds)); return Task.FromResult(true); },
+        };
+        await using (var vm = Create(backend, history))
+        {
+            var ui = Channel.CreateUnbounded<Action>();
+            vm.SetUiDispatcher(action => ui.Writer.TryWrite(action));
+            await vm.InitializeAsync();
+            await vm.StartRecentFromBeginningAsync(Movie);
+            await vm.WaitForRecentHistoryAsync();
+
+            vm.State.CurrentUrl.Should().Be(Movie);
+            seeks.Should().BeEmpty();
+            vm.RecentItems.Single(item => item.Source == Movie).ResumeVisibility.Should().Be(Visibility.Collapsed);
+            (await history.GetResumePositionAsync(Movie)).Should().BeNull();
+            (await history.GetResumePositionAsync(Next)).Should().Be(42);
+            await ApplyAsync(backend, ui, new PlaybackStateChanged(Active(Movie, 7.5, 180)));
+            vm.SaveResumePositionBeforeClose();
+        }
+
+        (await history.GetResumePositionAsync(Movie)).Should().Be(7.5);
+        var reopenedBackend = new EventPublishingBackend { ResumeHandler = backend.ResumeHandler };
+        await using var reopened = Create(reopenedBackend, history);
+        await reopened.OpenRecentAsync(Movie);
+        seeks.Should().Equal((Movie, 7.5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task An_unsuccessful_start_over_should_preserve_the_previous_position(bool replaced) =>
+        SingleThreadTestContext.RunAsync(async () =>
+        {
+            var history = new RecentUrlStore();
+            await history.AddAsync(Movie);
+            await history.SaveResumePositionAsync(Movie, 65);
+            var tracks = new TaskCompletionSource<IReadOnlyList<TrackInfo>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var backend = new EventPublishingBackend { TracksHandler = _ => tracks.Task };
+            await using var vm = Create(backend, history);
+            await vm.InitializeAsync();
+            await vm.WaitForRecentHistoryAsync();
+            var opening = vm.StartRecentFromBeginningAsync(Movie);
+            (await history.GetResumePositionAsync(Movie)).Should().Be(65);
+
+            if (replaced)
+            {
+                backend.TracksHandler = null;
+                await vm.OpenRecentAsync(Next);
+                tracks.SetResult([]);
+            }
+            else
+            {
+                tracks.SetException(new IOException("无法读取轨道"));
+            }
+            await opening;
+            await vm.WaitForRecentHistoryAsync();
+
+            (await history.GetResumePositionAsync(Movie)).Should().Be(65);
+            vm.RecentItems.Single(item => item.Source == Movie).ResumeVisibility.Should().Be(Visibility.Visible);
+        });
+
+    [Fact]
+    public async Task A_failed_restart_of_the_already_open_movie_should_not_clear_its_saved_position()
+    {
+        var history = new RecentUrlStore();
+        await history.AddAsync(Movie);
+        await history.SaveResumePositionAsync(Movie, 65);
+        var backend = new EventPublishingBackend();
+        await using var vm = Create(backend, history);
+        var ui = Channel.CreateUnbounded<Action>();
+        vm.SetUiDispatcher(action => ui.Writer.TryWrite(action));
+        await vm.InitializeAsync();
+        vm.UrlText = Movie;
+        await vm.OpenUrlCommand.ExecuteAsync(null);
+        await ApplyAsync(backend, ui, new PlaybackStateChanged(Active(Movie, 0, 180)));
+        backend.LoadHandler = (_, _) => Task.FromException(new IOException("无法重新打开影片"));
+
+        await vm.StartRecentFromBeginningAsync(Movie);
+        await vm.WaitForRecentHistoryAsync();
+
+        vm.ErrorMessage.Should().Be("无法重新打开影片");
+        (await history.GetResumePositionAsync(Movie)).Should().Be(65);
+    }
+
     [Theory]
     [InlineData(true, true, 40, 150, 40.0)]
     [InlineData(true, false, 40, 150, null)]
