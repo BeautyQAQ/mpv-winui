@@ -196,6 +196,7 @@ public sealed class PlayerViewModelTrackSelectionTests
         }
 
         public Task AddSubtitleAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<bool> TryResumeAsync(string source, double position, CancellationToken cancellationToken) => Task.FromResult(false);
 
         public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken)
         {

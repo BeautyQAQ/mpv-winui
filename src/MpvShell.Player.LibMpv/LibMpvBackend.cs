@@ -257,6 +257,32 @@ public sealed class LibMpvBackend : IPlayerBackend
         await _session.CommandAsync(["seek", absoluteSeconds.ToString("R", CultureInfo.InvariantCulture), "absolute+exact"], cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<bool> TryResumeAsync(string source, double position, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Path.IsPathFullyQualified(source) || !double.IsFinite(position) || position <= 0) return false;
+        var path = Path.GetFullPath(source);
+        var version = GetLoadedMediaVersion(path);
+        if (version is null) return false;
+
+        await _mediaSubmissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (version != GetLoadedMediaVersion(path)) return false;
+            // FileLoaded 可先于属性观察事件送达。直接读取本片能力，防止使用上一部片的时长。
+            if (await _session.GetPropertyAsync("seekable", cancellationToken).ConfigureAwait(false) is not true) return false;
+            var duration = Number(await _session.GetPropertyAsync("duration", cancellationToken).ConfigureAwait(false));
+            if (!double.IsFinite(duration) || position >= duration) return false;
+            var tracks = await _session.GetPropertyAsync("track-list", cancellationToken).ConfigureAwait(false);
+            if (!HasSelectedVideoTrack(tracks) || version != GetLoadedMediaVersion(path)) return false;
+            await _session.CommandAsync(["seek", position.ToString("R", CultureInfo.InvariantCulture), "absolute+exact"],
+                cancellationToken, completeAfterSubmission: true).ConfigureAwait(false);
+            return true;
+        }
+        catch (MpvException ex) when (ex.ErrorCode == -10) { return false; } // 媒体已结束或当前属性不可用。
+        finally { _mediaSubmissionGate.Release(); }
+    }
+
     public Task SetVolumeAsync(int volume, CancellationToken cancellationToken) => SetAsync("volume", Math.Clamp(volume, 0, 100), cancellationToken);
     public Task SetMuteAsync(bool muted, CancellationToken cancellationToken) => SetAsync("mute", muted, cancellationToken);
     public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => SetAsync("aid", trackId <= 0 ? "no" : trackId, cancellationToken);
@@ -282,11 +308,12 @@ public sealed class LibMpvBackend : IPlayerBackend
         finally { _mediaSubmissionGate.Release(); }
     }
 
-    private long? GetLoadedMediaVersion()
+    private long? GetLoadedMediaVersion(string? expectedSource = null)
     {
         lock (_stateGate)
         {
             ThrowIfUnavailable();
+            if (expectedSource is not null && !StringComparer.Ordinal.Equals(expectedSource, _state.CurrentUrl)) return null;
             return _loaded && _mediaActive && !_ended && !_ignoreStoppedMediaEvents ? _mediaVersion : null;
         }
     }
@@ -464,7 +491,7 @@ public sealed class LibMpvBackend : IPlayerBackend
     private void ClearMedia()
     {
         _properties.Clear();
-        _state = _state with { PositionSeconds = 0, DurationSeconds = 0, IsSeekable = false };
+        _state = _state with { PositionSeconds = 0, DurationSeconds = 0, IsSeekable = false, HasVideoTrack = false };
         _tracks = Array.Empty<TrackInfo>();
         _info = new(null, null, null, null, null, null, null);
         Publish(new TracksChanged(_tracks));
@@ -499,6 +526,12 @@ public sealed class LibMpvBackend : IPlayerBackend
             case "track-list":
                 _tracks = ParseTracks(value);
                 Publish(new TracksChanged(_tracks));
+                var hasVideo = HasSelectedVideoTrack(value);
+                if (_state.HasVideoTrack != hasVideo)
+                {
+                    _state = _state with { HasVideoTrack = hasVideo };
+                    PublishState();
+                }
                 // EOF 清空整份轨道列表时保留最后媒体信息；视频仍在播放且音轨全部取消选择，
                 // 则是当前媒体的音频关闭。无论 codec=null 与 track-list 的送达顺序如何，都清除旧编码。
                 if (_loaded && _mediaActive && !_ended && value is object?[] nodes
@@ -569,6 +602,11 @@ public sealed class LibMpvBackend : IPlayerBackend
     }
 
     private void Publish(PlayerEvent playerEvent) => _events.Publish(playerEvent);
+
+    private static bool HasSelectedVideoTrack(object? value) =>
+        value is object?[] nodes && nodes.OfType<Dictionary<string, object?>>().Any(track =>
+            Text(track.GetValueOrDefault("type")) == "video" && track.GetValueOrDefault("selected") is true &&
+            track.GetValueOrDefault("image") is not true && track.GetValueOrDefault("albumart") is not true);
 
     internal static IReadOnlyList<TrackInfo> ParseTracks(object? value)
     {

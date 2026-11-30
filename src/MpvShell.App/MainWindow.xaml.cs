@@ -310,6 +310,8 @@ public sealed partial class MainWindow : Window
 
     private async Task ShutdownPlayerCoreAsync()
     {
+        // 页面释放会挂起视频，先记下用户关闭窗口时的播放位置。
+        _playerViewModel.SaveResumePositionBeforeClose();
         if (RootFrame.Content is PlayerPage page)
         {
             try { await page.ReleaseAsync(); }

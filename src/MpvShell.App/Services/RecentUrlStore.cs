@@ -10,8 +10,9 @@ public sealed class RecentUrlStore
     private const int MaximumSourceLength = 32768;
     private readonly IRecentUrlStorage? _storage;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private IReadOnlyList<string> _items = Array.Empty<string>();
+    private volatile RecentMediaEntry[] _entries = [];
     private bool _initialized;
+    private bool _hasUnsavedChanges;
 
     // 无参实例用于纯内存场景；生产实例显式传入用户目录中的持久化服务。
     public RecentUrlStore() { }
@@ -22,7 +23,7 @@ public sealed class RecentUrlStore
         _storage = storage;
     }
 
-    public IReadOnlyList<string> Items => _items;
+    public IReadOnlyList<string> Items => Array.AsReadOnly(_entries.Select(entry => entry.Source).ToArray());
 
     public string? PersistenceError { get; private set; }
 
@@ -42,9 +43,42 @@ public sealed class RecentUrlStore
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsValidSource(url)) return;
 
-            var updated = new List<string>(MaximumItems) { url };
-            updated.AddRange(_items.Where(item => !StringComparer.Ordinal.Equals(item, url)).Take(MaximumItems - 1));
-            _items = updated.AsReadOnly();
+            var existing = _entries.FirstOrDefault(entry => entry.Source == url);
+            _entries = _entries.Where(entry => entry.Source != url).Prepend(existing ?? new RecentMediaEntry(url))
+                .Take(MaximumItems).ToArray();
+            await PersistCoreAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<double?> GetResumePositionAsync(string source, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return _entries.FirstOrDefault(entry => entry.Source == source)?.PositionSeconds;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SaveResumePositionAsync(string source, double? position, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            // 进度更新不创建或提升历史条目；清空或被挤出后的迟到写入也不会复活它。
+            var index = Array.FindIndex(_entries, entry => entry.Source == source);
+            if (index < 0 || !RecentMediaEntry.CanStorePosition(source, position))
+                return;
+            if (_entries[index].PositionSeconds == position && !_hasUnsavedChanges) return;
+
+            var updated = (RecentMediaEntry[])_entries.Clone();
+            updated[index] = updated[index] with { PositionSeconds = position };
+            _entries = updated;
             await PersistCoreAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
@@ -57,7 +91,7 @@ public sealed class RecentUrlStore
         {
             await InitializeCoreAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            _items = Array.Empty<string>();
+            _entries = [];
             await PersistCoreAsync(cancellationToken).ConfigureAwait(false);
         }
         finally { _gate.Release(); }
@@ -73,7 +107,11 @@ public sealed class RecentUrlStore
             {
                 var loaded = await _storage.ReadAsync(cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                _items = Array.AsReadOnly(loaded.Where(IsValidSource).Distinct(StringComparer.Ordinal).Take(MaximumItems).ToArray());
+                _entries = loaded.Where(entry => IsValidSource(entry.Source))
+                    .DistinctBy(entry => entry.Source, StringComparer.Ordinal).Take(MaximumItems)
+                    .Select(entry => entry.PositionSeconds is double seconds && !RecentMediaEntry.CanStorePosition(entry.Source, seconds)
+                        ? entry with { PositionSeconds = null } : entry)
+                    .ToArray();
             }
             PersistenceError = null;
             _initialized = true;
@@ -87,10 +125,12 @@ public sealed class RecentUrlStore
 
     private async Task PersistCoreAsync(CancellationToken cancellationToken)
     {
+        _hasUnsavedChanges = true;
         try
         {
             if (_storage is not null)
-                await _storage.WriteAsync(_items, cancellationToken).ConfigureAwait(false);
+                await _storage.WriteAsync(_entries, cancellationToken).ConfigureAwait(false);
+            _hasUnsavedChanges = false;
             PersistenceError = null;
         }
         catch (Exception exception) when (IsPersistenceFailure(exception))

@@ -326,16 +326,23 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     public Task SeekToAsync(double seconds) => ExecuteSeekAsync(seconds, isRelative: false);
 
     [RelayCommand]
-    private async Task OpenUrlAsync()
-    {
-        if (_disposed || HasTerminalFailure || IsStopping) return;
-        if (string.IsNullOrWhiteSpace(UrlText))
-        {
-            return;
-        }
+    private Task OpenUrlAsync() => OpenSourceAsync(UrlText, resume: false);
 
+    internal Task OpenRecentAsync(string source) => OpenSourceAsync(source, resume: true);
+
+    private async Task OpenSourceAsync(string source, bool resume)
+    {
+        if (_disposed || _closing || HasTerminalFailure || IsStopping || string.IsNullOrWhiteSpace(source)) return;
+
+        source = source.Trim();
+        if (resume) UrlText = source;
+        SaveCurrentResumePosition();
+        var previousSource = _resumeSource;
+        _resumeSource = null;
         var version = BeginMediaOperation();
         var historyVersion = _historyVersion;
+        _openingSource = source;
+        _lastBackendPlayback = null;
         using var loadCts = new CancellationTokenSource();
         _loadCts = loadCts;
         ErrorMessage = null;
@@ -344,13 +351,14 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         IsLoading = true;
         try
         {
-            await LoadUrlAsync(UrlText.Trim(), version, historyVersion, loadCts.Token);
+            await LoadUrlAsync(source, version, historyVersion, resume, loadCts.Token);
             if (!IsCurrentMediaOperation(version)) return;
             ErrorMessage = null;
         }
         catch (Exception ex)
         {
             if (!IsCurrentMediaOperation(version)) return;
+            _resumeSource = previousSource;
             IsBuffering = false;
             ReportError(ex.Message);
         }
@@ -359,6 +367,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
             if (ReferenceEquals(_loadCts, loadCts))
             {
                 _loadCts = null;
+                _openingSource = null;
                 IsLoading = false;
             }
         }
@@ -388,6 +397,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         if (_disposed) return Task.CompletedTask;
         // 清空不打断播放，但清空前仍在加载/查询的媒体不能随后重新进入历史。
         var version = ++_historyVersion;
+        _resumeSource = null;
         RecentUrls.Clear();
         OnPropertyChanged(nameof(RecentEmptyVisibility));
         return StartHistoryOperation(() => _recentUrlStore.ClearAsync(CancellationToken.None), version);
@@ -495,6 +505,9 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     {
         // 后端的 stopped/EOF 播放会重新打开媒体，须与显式打开一样可等待、可停止。
         var version = BeginMediaOperation();
+        var historyVersion = _historyVersion;
+        var source = State.CurrentUrl;
+        _lastBackendPlayback = null;
         using var loadCts = new CancellationTokenSource();
         _loadCts = loadCts;
         ErrorMessage = null;
@@ -506,6 +519,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         {
             await _backend.PlayAsync(loadCts.Token);
             if (!IsCurrentMediaOperation(version)) return;
+            if (historyVersion == _historyVersion) _resumeSource = source;
             // 重播成功后仍由后端事件提供播放/停止、轨道与媒体信息，不虚构新媒体状态。
             ErrorMessage = null;
         }
@@ -529,13 +543,18 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private async Task StopAsync()
     {
         if (_disposed || HasTerminalFailure || IsStopping) return;
+        var source = _openingSource ?? _resumeSource;
         var version = BeginMediaOperation();
         IsStopping = true;
         RevealControls();
         try
         {
-            await _backend.StopAsync(CancellationToken.None);
+            var stopping = _backend.StopAsync(CancellationToken.None);
+            if (!SuppressRecentMediaRecording && source is not null && Path.IsPathFullyQualified(source))
+                _ = StartHistoryOperation(() => ClearPositionAfterStopAsync(stopping, source, version), _historyVersion);
+            await stopping;
             if (!IsCurrentMediaOperation(version)) return;
+            _resumeSource = null;
             // 是否停止及清空后的媒体数据由后端事件确认，命令回复不虚构播放状态。
             ErrorMessage = null;
         }
@@ -687,6 +706,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         estimate.PendingCount--;
         if (IsCurrentSeek(seekVersion))
         {
+            _resumeTargetAwaitingPosition = null;
             State = _coordinator.ShowControls(State);
             ErrorMessage = null;
             _coordinator.Complete(request, $"跳转至 {FormatTime(target)}");
@@ -722,11 +742,13 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     {
         // 包含同地址重新打开；旧请求的成功或失败均不能污染新的加载或停止。
         var version = ++_mediaVersion;
+        _resumeTargetAwaitingPosition = null;
         _transportVersion++;
         _subtitleCts?.Cancel();
         CancelInputInteractions();
         _loadCts?.Cancel();
         _loadCts = null;
+        _openingSource = null;
         IsLoading = false;
         return version;
     }
@@ -737,7 +759,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private bool IsCurrentTransportOperation(long version) =>
         !_disposed && !HasTerminalFailure && version == _transportVersion;
 
-    private async Task LoadUrlAsync(string url, long version, long historyVersion, CancellationToken cancellationToken)
+    private async Task LoadUrlAsync(string url, long version, long historyVersion, bool resume, CancellationToken cancellationToken)
     {
         // 切换媒体时清除旧文件的缓冲状态；新文件的状态仍由后端事件决定。
         IsBuffering = false;
@@ -756,8 +778,30 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         State = _coordinator.ShowControls(State with { CurrentUrl = url });
 
         // 保存属于已成功打开的媒体；不使用加载取消令牌，也不等待磁盘后回填旧媒体状态。
-        if (!SuppressRecentMediaRecording && historyVersion == _historyVersion)
-            _ = StartHistoryOperation(() => _recentUrlStore.AddAsync(url, CancellationToken.None), historyVersion);
+        if (SuppressRecentMediaRecording || historyVersion != _historyVersion || _closing) return;
+        _resumeSource = url;
+        var savedPosition = resume && Path.IsPathFullyQualified(url)
+            ? _recentUrlStore.GetResumePositionAsync(url, cancellationToken) : null;
+        _ = StartHistoryOperation(() => _recentUrlStore.AddAsync(url, CancellationToken.None), historyVersion);
+        if (savedPosition is not null)
+        {
+            try
+            {
+                var position = await savedPosition;
+                if (position is double seconds && IsCurrentMediaOperation(version) && historyVersion == _historyVersion && !_closing)
+                {
+                    _resumeTargetAwaitingPosition = seconds;
+                    var submitted = await _backend.TryResumeAsync(url, seconds, cancellationToken);
+                    if (!submitted && IsCurrentMediaOperation(version)) _resumeTargetAwaitingPosition = null;
+                }
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                if (IsCurrentMediaOperation(version)) _resumeTargetAwaitingPosition = null;
+                // 续播失败时保留已成功打开的媒体，继续从当前播放位置播放。
+                System.Diagnostics.Trace.WriteLine($"[history] 无法恢复上次进度：{ex.GetType().Name}");
+            }
+        }
     }
 
     private Task StartHistoryOperation(Func<Task> operation, long version)
@@ -782,7 +826,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
             failure = "最近打开记录暂时无法更新；本次播放不受影响。";
             System.Diagnostics.Trace.WriteLine($"[history] 历史操作未完成：{ex.GetType().Name}");
         }
-        if (_disposed || version != _historyVersion) return;
+        if (_disposed || _closing || version != _historyVersion) return;
         RefreshRecentUrls();
         RecentHistoryMessage = failure ?? _recentUrlStore.PersistenceError;
     }
@@ -871,6 +915,10 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         switch (playerEvent)
         {
             case PlaybackStateChanged stateChanged:
+                _lastBackendPlayback = stateChanged.State;
+                if (_resumeTargetAwaitingPosition is double target && stateChanged.State.PositionSeconds >= target &&
+                    _resumeSource is { } resumed && MatchesObservedSource(resumed))
+                    _resumeTargetAwaitingPosition = null;
                 if (!State.IsStopped && stateChanged.State.IsStopped)
                 {
                     // 排队的旧停止事件只能废弃播放/跳转回复，不能取消用户已提交的新加载。
@@ -905,6 +953,8 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
                 State = State with { IsPlaying = false, AreControlsVisible = true };
                 // 已排队的旧结束事件不能覆盖本次打开的加载提示或留下结束标记。
                 if (!IsLoading && !State.IsStopped) _hasReachedEnd = true;
+                if (_resumeSource is not null && MatchesObservedSource(_resumeSource))
+                    ForgetResumePosition(_resumeSource);
                 NotifyPresentationProperties();
                 break;
             case BackendFaulted faulted:
@@ -923,6 +973,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
 
     private async Task DisposeCoreAsync()
     {
+        SaveResumePositionBeforeClose();
         lock (_historyGate) _disposed = true;
         _subtitleCts?.Cancel();
         CancelInputInteractions();

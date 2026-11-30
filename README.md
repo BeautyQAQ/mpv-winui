@@ -32,6 +32,8 @@ dotnet test mpv-winui.slnx -p:Platform=x64 --no-build --no-restore
 
 播放或暂停时，拖入一个本地 `.srt` 或 `.ass` 字幕文件即可在当前位置显示字幕。在“字幕 / 音轨”面板可以切换或关闭字幕。“最近打开”只记录媒体。
 
+从“最近打开”点击看过一部分的本地视频，会接着上次的位置播放。关闭窗口或换片时保存进度，点击停止或自然播完会清除该片进度。通过“打开文件”、拖放或启动参数直接打开仍从头播放。清空最近记录也会清除已保存的进度。
+
 快捷键：空格播放/暂停，左右方向键跳转 5 秒，F11 或双击画面切换全屏；Esc 依次取消当前预览/交互、关闭浮层、退出全屏。时间轴支持悬停数字预览、点击、拖动及键盘操作；画面横向拖动跳转，纵向拖动调音量，松手提交并显示反馈。未知时长或不可跳转时禁用时间轴操作，已知时长仍显示实际进度。
 
 控制区按窗口宽度切换单行/双行，主控件至少 48 像素高；字幕与音轨分组并显示当前选择，字幕提供关闭项。加载、缓冲、EOF、停止和错误共用一个状态提示；播放时仅在窗口活动、无浮层或待完成操作、鼠标离开控制区且没有键盘操作焦点时闲置隐藏。
@@ -67,6 +69,6 @@ pwsh -File build/testing/seal-candidate-package.ps1 -PackageDirectory <返回的
 - [架构与原始验收要求](docs/architecture.md)
 - [HTTP 与应用恢复测试工具](build/testing/README.md)
 
-应用默认诊断日志位于 `%LOCALAPPDATA%\MpvShell\logs`，原生媒体日志对网络地址脱敏。“最近打开”保存于 `%LOCALAPPDATA%\MpvShell\recent-history.json`。[持久化记录](docs/implementation/evidence/P2-02-01-recent-history.md)
+应用默认诊断日志位于 `%LOCALAPPDATA%\MpvShell\logs`，原生媒体日志对网络地址脱敏。“最近打开”保存于 `%LOCALAPPDATA%\MpvShell\recent-history.json`。旧版便携包也能读取这个文件中的最近列表，但用旧版重新保存历史会移除续播进度。[持久化记录](docs/implementation/evidence/P2-02-01-recent-history.md)
 
 当前 Veyra 便携候选的实测环境为 Windows 11 10.0.26300 / RTX 3070。最低 Windows 版本、额外硬件、跨屏、触屏和其他 DPI 仍待实机验证。[未验证范围](docs/implementation/phase-3-progress.md#4-独立跟进与未验证范围)

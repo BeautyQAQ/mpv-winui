@@ -8,6 +8,25 @@ namespace MpvShell.Player.LibMpv.Tests;
 public sealed class BackendSeekabilityTests
 {
     [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, false, false, false)]
+    public async Task Resume_eligibility_should_require_selected_moving_video(bool selected, bool image, bool albumArt, bool expected)
+    {
+        await using var events = new BackendEvents();
+        events.StartSeekableMedia();
+        var track = new Dictionary<string, object?>
+        {
+            ["type"] = "video", ["selected"] = selected, ["image"] = image, ["albumart"] = albumArt
+        };
+        events.Publish(new(MpvEventId.PropertyChange, "track-list", new object[] { track }));
+        (await events.ReadStateAsync()).HasVideoTrack.Should().Be(expected);
+        events.Publish(new(MpvEventId.StartFile));
+        (await events.ReadStateAsync()).HasVideoTrack.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Seekable_property_before_or_after_file_loaded_should_enable_only_the_loaded_media(bool propertyFirst)

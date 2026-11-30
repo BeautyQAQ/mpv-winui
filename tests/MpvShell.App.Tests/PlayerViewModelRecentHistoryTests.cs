@@ -341,14 +341,18 @@ public sealed class PlayerViewModelRecentHistoryTests
         internal List<IReadOnlyList<string>> Writes { get; } = [];
         internal List<CancellationToken> WriteTokens { get; } = [];
 
-        public Task<IReadOnlyList<string>> ReadAsync(CancellationToken cancellationToken) =>
-            ReadHandler?.Invoke(cancellationToken) ?? Task.FromResult(InitialItems);
-
-        public Task WriteAsync(IReadOnlyList<string> items, CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<RecentMediaEntry>> ReadAsync(CancellationToken cancellationToken)
         {
-            Writes.Add(items.ToArray());
+            var sources = ReadHandler is null ? InitialItems : await ReadHandler(cancellationToken);
+            return sources.Select(source => new RecentMediaEntry(source)).ToArray();
+        }
+
+        public Task WriteAsync(IReadOnlyList<RecentMediaEntry> items, CancellationToken cancellationToken)
+        {
+            var sources = items.Select(item => item.Source).ToArray();
+            Writes.Add(sources);
             WriteTokens.Add(cancellationToken);
-            return WriteHandler?.Invoke(items, cancellationToken) ?? Task.CompletedTask;
+            return WriteHandler?.Invoke(sources, cancellationToken) ?? Task.CompletedTask;
         }
     }
 

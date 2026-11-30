@@ -434,7 +434,9 @@ public sealed partial class PlayerPage : Page
 
     private async void OnRecentMediaClicked(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is string source) await OpenMediaAsync(source);
+        if (!_ready || _releaseTask is not null || e.ClickedItem is not string source) return;
+        await ViewModel.OpenRecentAsync(source);
+        if (_ready && _releaseTask is null) RestartAutoHideTimer();
     }
 
     private async void OnTrackOptionClicked(object sender, ItemClickEventArgs e)

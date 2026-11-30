@@ -301,6 +301,48 @@ public sealed class RecentUrlStoreTests
         storage.StoredItems.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Progress_should_update_only_the_existing_local_entry_without_changing_order()
+    {
+        var store = new RecentUrlStore();
+        const string local = @"C:\media\Movie.mkv";
+        const string url = "https://example.com/stream";
+        await store.AddAsync(local);
+        await store.AddAsync(url);
+        await store.SaveResumePositionAsync(local, 42.5);
+        await store.SaveResumePositionAsync(local, double.NaN);
+        await store.SaveResumePositionAsync(local.ToLowerInvariant(), 99);
+        await store.SaveResumePositionAsync(url, 60);
+
+        store.Items.Should().Equal(url, local);
+        (await store.GetResumePositionAsync(local)).Should().Be(42.5);
+        (await store.GetResumePositionAsync(url)).Should().BeNull();
+        await store.AddAsync(local);
+        store.Items.Should().Equal(local, url);
+        (await store.GetResumePositionAsync(local)).Should().Be(42.5);
+        await store.SaveResumePositionAsync(local, null);
+        (await store.GetResumePositionAsync(local)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Late_progress_should_not_restore_an_evicted_or_cleared_entry()
+    {
+        var store = new RecentUrlStore();
+        const string local = @"C:\media\old.mkv";
+        await store.AddAsync(local);
+        await store.SaveResumePositionAsync(local, 35);
+        for (var i = 0; i < 10; i++) await store.AddAsync($@"C:\media\new{i}.mkv");
+        await store.SaveResumePositionAsync(local, 42);
+        store.Items.Should().HaveCount(10).And.NotContain(local);
+        (await store.GetResumePositionAsync(local)).Should().BeNull();
+
+        var latest = store.Items[0];
+        await store.ClearAsync();
+        await store.SaveResumePositionAsync(latest, 60);
+        store.Items.Should().BeEmpty();
+        (await store.GetResumePositionAsync(latest)).Should().BeNull();
+    }
+
     private sealed class FakeStorage : IRecentUrlStorage
     {
         public IReadOnlyList<string> StoredItems { get; set; } = [];
@@ -309,17 +351,19 @@ public sealed class RecentUrlStoreTests
         public Func<IReadOnlyList<string>, CancellationToken, Task>? Write { get; set; }
         public int ReadCount { get; private set; }
 
-        public Task<IReadOnlyList<string>> ReadAsync(CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<RecentMediaEntry>> ReadAsync(CancellationToken cancellationToken)
         {
             ReadCount++;
-            return Read?.Invoke(cancellationToken) ?? Task.FromResult(StoredItems);
+            var items = Read is null ? StoredItems : await Read(cancellationToken);
+            return items.Select(source => new RecentMediaEntry(source)).ToArray();
         }
 
-        public async Task WriteAsync(IReadOnlyList<string> items, CancellationToken cancellationToken)
+        public async Task WriteAsync(IReadOnlyList<RecentMediaEntry> entries, CancellationToken cancellationToken)
         {
-            WrittenSnapshots.Add(items.ToArray());
+            var items = entries.Select(entry => entry.Source).ToArray();
+            WrittenSnapshots.Add(items);
             if (Write is not null) await Write(items, cancellationToken);
-            StoredItems = items.ToArray();
+            StoredItems = items;
         }
     }
 }

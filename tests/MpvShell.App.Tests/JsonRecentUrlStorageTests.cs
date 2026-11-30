@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FluentAssertions;
 using MpvShell.App.Services;
 
@@ -60,6 +61,73 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task History_with_progress_should_remain_readable_by_the_previous_portable_version()
+    {
+        Directory.CreateDirectory(_directory);
+        var movie = Path.Combine(_directory, "影片 一.mkv");
+        const string url = "https://example.com/movie";
+        var original = JsonSerializer.Serialize(new { version = 1, items = new[] { url, movie, movie } });
+        await File.WriteAllTextAsync(HistoryPath, original);
+        var store = CreateStore();
+        await store.InitializeAsync();
+        store.Items.Should().Equal(url, movie);
+        (await store.GetResumePositionAsync(movie)).Should().BeNull();
+        (await File.ReadAllTextAsync(HistoryPath)).Should().Be(original);
+
+        await store.SaveResumePositionAsync(movie, 123.25);
+        var restarted = CreateStore();
+        (await restarted.GetResumePositionAsync(movie)).Should().Be(123.25);
+        restarted.Items.Should().Equal(url, movie);
+        using var document = JsonDocument.Parse(await File.ReadAllBytesAsync(HistoryPath));
+        var previousReader = document.RootElement.Deserialize<LegacyDocument>();
+        previousReader!.Version.Should().Be(1);
+        previousReader.Items.Should().Equal(url, movie);
+        var positions = document.RootElement.GetProperty("positions");
+        positions.EnumerateObject().Count().Should().Be(1);
+        positions.GetProperty(movie).GetDouble().Should().Be(123.25);
+        await restarted.SaveResumePositionAsync(movie, null);
+        (await CreateStore().GetResumePositionAsync(movie)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Invalid_or_remote_progress_should_leave_usable_history_entries_intact()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(HistoryPath, """
+            {"version":1,"items":["C:\\video\\a.mkv","C:\\video\\b.mkv","C:\\video\\c.mkv",
+              "https://example.com/stream","C:\\video\\d.mkv"],"positions":{
+              "C:\\video\\a.mkv":-10,"C:\\video\\b.mkv":"invalid","C:\\video\\c.mkv":1e999,
+              "https://example.com/stream":30,"C:\\video\\d.mkv":55,"C:\\orphan.mkv":99}}
+            """);
+        var store = CreateStore();
+        await store.InitializeAsync();
+        store.Items.Should().HaveCount(5);
+        store.PersistenceError.Should().BeNull();
+        foreach (var source in store.Items.Take(4))
+            (await store.GetResumePositionAsync(source)).Should().BeNull();
+        (await store.GetResumePositionAsync(store.Items[4])).Should().Be(55);
+        (await store.GetResumePositionAsync(@"C:\orphan.mkv")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Saving_the_same_position_should_retry_a_failed_atomic_write()
+    {
+        var store = CreateStore();
+        var movie = Path.Combine(_directory, "movie.mkv");
+        await store.AddAsync(movie);
+        using (var heldFile = new FileStream(HistoryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await store.SaveResumePositionAsync(movie, 72);
+            store.PersistenceError.Should().Contain("未能保存");
+            (await store.GetResumePositionAsync(movie)).Should().Be(72);
+            (await CreateStore().GetResumePositionAsync(movie)).Should().BeNull();
+        }
+        await store.SaveResumePositionAsync(movie, 72);
+        store.PersistenceError.Should().BeNull();
+        (await CreateStore().GetResumePositionAsync(movie)).Should().Be(72);
+    }
+
+    [Fact]
     public async Task Ten_maximum_length_unicode_addresses_should_fit_the_file_limit_and_round_trip()
     {
         var store = CreateStore();
@@ -75,6 +143,25 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
         restarted.Items.Should().HaveCount(10).And.Equal(store.Items);
         restarted.PersistenceError.Should().BeNull();
         new FileInfo(HistoryPath).Length.Should().BeGreaterThan(1024 * 1024).And.BeLessThan(4 * 1024 * 1024);
+    }
+
+    [Fact]
+    public async Task Ten_maximum_length_local_paths_and_their_positions_should_fit_the_shared_file()
+    {
+        var storage = new JsonRecentUrlStorage(HistoryPath);
+        var entries = Enumerable.Range(0, 10).Select(index =>
+        {
+            var prefix = $@"C:\{index}\";
+            return new RecentMediaEntry(prefix + new string('中', 32768 - prefix.Length), index + 0.5);
+        }).ToArray();
+
+        await storage.WriteAsync(entries, CancellationToken.None);
+        var store = CreateStore();
+        await store.InitializeAsync();
+        store.Items.Should().Equal(entries.Select(entry => entry.Source));
+        foreach (var entry in entries)
+            (await store.GetResumePositionAsync(entry.Source)).Should().Be(entry.PositionSeconds!.Value);
+        new FileInfo(HistoryPath).Length.Should().BeLessThan(4 * 1024 * 1024);
     }
 
     [Fact]
@@ -152,11 +239,11 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
     public async Task Failed_atomic_replacement_should_preserve_old_file_and_remove_temporary_file()
     {
         var storage = new JsonRecentUrlStorage(HistoryPath);
-        await storage.WriteAsync(["https://example.com/old.mp4"], CancellationToken.None);
+        await storage.WriteAsync([new("https://example.com/old.mp4")], CancellationToken.None);
         var original = await File.ReadAllBytesAsync(HistoryPath);
         using (var heldFile = new FileStream(HistoryPath, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
-            var write = () => storage.WriteAsync(["https://example.com/new.mp4"], CancellationToken.None);
+            var write = () => storage.WriteAsync([new("https://example.com/new.mp4")], CancellationToken.None);
 
             var failure = await write.Should().ThrowAsync<Exception>();
             (failure.Which is IOException or UnauthorizedAccessException).Should().BeTrue("锁定目标的替换失败应为文件访问错误");
@@ -165,7 +252,7 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
             Directory.GetFiles(_directory, "*.tmp").Should().BeEmpty();
         }
 
-        (await storage.ReadAsync(CancellationToken.None)).Should().Equal("https://example.com/old.mp4");
+        (await storage.ReadAsync(CancellationToken.None)).Should().Equal(new RecentMediaEntry("https://example.com/old.mp4"));
         await storage.WriteAsync([], CancellationToken.None);
         (await storage.ReadAsync(CancellationToken.None)).Should().BeEmpty();
     }
@@ -174,7 +261,7 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
     public async Task Cancelled_storage_operations_should_not_create_or_replace_files()
     {
         var storage = new JsonRecentUrlStorage(HistoryPath);
-        await storage.WriteAsync(["https://example.com/old.mp4"], CancellationToken.None);
+        await storage.WriteAsync([new("https://example.com/old.mp4")], CancellationToken.None);
         var original = await File.ReadAllBytesAsync(HistoryPath);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
@@ -187,6 +274,10 @@ public sealed class JsonRecentUrlStorageTests : IDisposable
     }
 
     private RecentUrlStore CreateStore() => new(new JsonRecentUrlStorage(HistoryPath));
+
+    private sealed record LegacyDocument(
+        [property: JsonPropertyName("version")] int Version,
+        [property: JsonPropertyName("items")] string?[]? Items);
 
     public void Dispose()
     {

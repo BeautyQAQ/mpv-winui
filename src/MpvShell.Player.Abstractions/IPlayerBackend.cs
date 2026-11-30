@@ -22,6 +22,8 @@ public interface IPlayerBackend : IAsyncDisposable
     Task SeekAsync(double deltaSeconds, CancellationToken cancellationToken);
     /// <summary>提交绝对跳转；取消等待不等于撤销已提交的跳转。</summary>
     Task SetPositionAsync(double absoluteSeconds, CancellationToken cancellationToken);
+    /// <summary>仅对当前已加载的本地视频续播。返回 true 表示已提交跳转，实际落点由状态事件回报。</summary>
+    Task<bool> TryResumeAsync(string source, double position, CancellationToken cancellationToken);
     Task SetVolumeAsync(int volume, CancellationToken cancellationToken);
     Task SetMuteAsync(bool muted, CancellationToken cancellationToken);
     Task<IReadOnlyList<TrackInfo>> GetTracksAsync(CancellationToken cancellationToken);
