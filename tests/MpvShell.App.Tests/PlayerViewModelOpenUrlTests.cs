@@ -44,7 +44,7 @@ public sealed class PlayerViewModelOpenUrlTests
 
         await vm.OpenUrlCommand.ExecuteAsync(null);
 
-        vm.RecentUrls.Should().ContainSingle().Which.Should().Be("https://example.com/master.m3u8");
+        vm.RecentItems.Should().ContainSingle().Which.Source.Should().Be("https://example.com/master.m3u8");
         vm.Tracks.Should().HaveCount(2);
         vm.InfoPanel.VideoSummary.Should().Contain("hevc");
         vm.InfoPanel.HdrSummary.Should().Contain("HDR10");

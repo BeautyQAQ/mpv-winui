@@ -20,15 +20,34 @@ public sealed class PlayerViewModelRecentHistoryTests
         await vm.InitializeAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
         vm.IsInitialized.Should().BeTrue("历史读取不应阻止后端初始化");
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         read.SetResult(["https://media.example/new.mp4", "https://media.example/old.mp4"]);
         await vm.WaitForRecentHistoryAsync();
 
-        vm.RecentUrls.Should().Equal("https://media.example/new.mp4", "https://media.example/old.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4", "https://media.example/old.mp4");
         vm.RecentEmptyVisibility.Should().Be(Visibility.Collapsed);
         vm.State.CurrentUrl.Should().BeNull();
         loaded.Should().BeFalse("恢复历史不应自动打开媒体");
         storage.Writes.Should().BeEmpty();
+    });
+
+    [Fact]
+    public Task Reopening_the_top_item_should_keep_the_same_row_without_refreshing_the_list() => SingleThreadTestContext.RunAsync(async () =>
+    {
+        const string source = "https://media.example/movie.mp4";
+        await using var vm = CreateViewModel(new EventPublishingBackend(), new TestStorage());
+        await OpenAsync(vm, source);
+        await vm.WaitForRecentHistoryAsync();
+        var row = vm.RecentItems.Single();
+        var changed = false;
+        vm.RecentItems.CollectionChanged += (_, _) => changed = true;
+        row.PropertyChanged += (_, _) => changed = true;
+
+        await vm.OpenRecentAsync(source);
+        await vm.WaitForRecentHistoryAsync();
+
+        vm.RecentItems.Single().Should().BeSameAs(row);
+        changed.Should().BeFalse();
     });
 
     [Fact]
@@ -49,7 +68,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         await OpenAsync(vm, "https://media.example/new.mp4");
         await vm.WaitForRecentHistoryAsync();
         vm.State.CurrentUrl.Should().Be("https://media.example/new.mp4");
-        vm.RecentUrls.Should().Equal("https://media.example/new.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4");
         vm.RecentHistoryMessage.Should().BeNull("后续成功保存可恢复持久化");
     });
 
@@ -63,7 +82,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         await OpenAsync(vm, "  https://media.example/first.mp4  ");
         await vm.WaitForRecentHistoryAsync();
 
-        vm.RecentUrls.Should().Equal("https://media.example/first.mp4", "https://media.example/old.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/first.mp4", "https://media.example/old.mp4");
         storage.Writes.Should().ContainSingle().Which.Should().Equal("https://media.example/first.mp4", "https://media.example/old.mp4");
         storage.WriteTokens.Should().OnlyContain(token => !token.CanBeCanceled);
         vm.ErrorMessage.Should().BeNull();
@@ -83,7 +102,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         await vm.WaitForRecentHistoryAsync();
 
         vm.State.CurrentUrl.Should().Be(current);
-        vm.RecentUrls.Should().Equal(previous);
+        vm.RecentItems.Select(item => item.Source).Should().Equal(previous);
         storage.Writes.Should().BeEmpty();
     });
 
@@ -106,7 +125,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         await OpenAsync(vm, "https://media.example/broken.mp4");
         await vm.WaitForRecentHistoryAsync();
 
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         storage.Writes.Should().BeEmpty();
         vm.ErrorMessage.Should().Be("媒体加载失败");
         vm.RecentHistoryMessage.Should().BeNull();
@@ -129,7 +148,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         await first;
         await vm.WaitForRecentHistoryAsync();
 
-        vm.RecentUrls.Should().Equal("https://media.example/new.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4");
         storage.Writes.Should().ContainSingle().Which.Should().Equal("https://media.example/new.mp4");
         vm.State.CurrentUrl.Should().Be("https://media.example/new.mp4");
         vm.ErrorMessage.Should().BeNull();
@@ -154,14 +173,14 @@ public sealed class PlayerViewModelRecentHistoryTests
         await vm.WaitForRecentHistoryAsync();
 
         vm.State.CurrentUrl.Should().Be("https://media.example/first.mp4");
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         storage.Writes.Should().ContainSingle().Which.Should().BeEmpty();
         vm.RecentEmptyVisibility.Should().Be(Visibility.Visible);
 
         blocked.UseImmediateResults = true;
         await OpenAsync(vm, "https://media.example/new.mp4");
         await vm.WaitForRecentHistoryAsync();
-        vm.RecentUrls.Should().Equal("https://media.example/new.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4");
     });
 
     [Fact]
@@ -191,7 +210,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         vm.State.Should().Be(currentState);
         vm.UrlText.Should().Be(currentInput);
         vm.ErrorMessage.Should().Be("新媒体失败");
-        vm.RecentUrls.Should().Equal("https://media.example/new.mp4", "https://media.example/first.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4", "https://media.example/first.mp4");
     });
 
     [Fact]
@@ -212,15 +231,15 @@ public sealed class PlayerViewModelRecentHistoryTests
             },
         };
         await using var vm = CreateViewModel(new EventPublishingBackend(), storage);
-        vm.RecentUrls.CollectionChanged += (_, _) => refreshThreads.Add(Environment.CurrentManagedThreadId);
+        vm.RecentItems.CollectionChanged += (_, _) => refreshThreads.Add(Environment.CurrentManagedThreadId);
         await OpenAsync(vm, "https://media.example/first.mp4");
 
         var clear = vm.ClearRecentHistoryCommand.ExecuteAsync(null);
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         await OpenAsync(vm, "https://media.example/new.mp4");
         firstWrite.SetResult();
         await clearStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        vm.RecentUrls.Should().BeEmpty("清空前的迟到保存不能重新填回旧记录");
+        vm.RecentItems.Should().BeEmpty("清空前的迟到保存不能重新填回旧记录");
         clearWrite.SetResult();
         await clear;
         await vm.WaitForRecentHistoryAsync();
@@ -229,7 +248,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         storage.Writes[0].Should().Equal("https://media.example/first.mp4");
         storage.Writes[1].Should().BeEmpty();
         storage.Writes[2].Should().Equal("https://media.example/new.mp4");
-        vm.RecentUrls.Should().Equal("https://media.example/new.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/new.mp4");
         refreshThreads.Should().NotBeEmpty().And.OnlyContain(thread => thread == uiThread,
             "最近记录列表的所有刷新应像真实页面一样串行回到同一 UI 线程");
     });
@@ -251,12 +270,12 @@ public sealed class PlayerViewModelRecentHistoryTests
         var clear = vm.ClearRecentHistoryCommand.ExecuteAsync(null);
         read.SetResult(["https://media.example/old.mp4"]);
         await writeStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         write.SetResult();
         await clear;
         await vm.WaitForRecentHistoryAsync();
         storage.Writes.Should().ContainSingle().Which.Should().BeEmpty();
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
     });
 
     [Fact]
@@ -269,13 +288,13 @@ public sealed class PlayerViewModelRecentHistoryTests
         await vm.WaitForRecentHistoryAsync();
 
         vm.State.CurrentUrl.Should().Be("https://media.example/first.mp4");
-        vm.RecentUrls.Should().Equal("https://media.example/first.mp4");
+        vm.RecentItems.Select(item => item.Source).Should().Equal("https://media.example/first.mp4");
         vm.ErrorMessage.Should().BeNull();
         vm.RecentHistoryMessage.Should().NotBeNullOrWhiteSpace();
 
         storage.WriteHandler = null;
         await vm.ClearRecentHistoryCommand.ExecuteAsync(null);
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         vm.RecentHistoryMessage.Should().BeNull();
         vm.RecentHistoryMessageVisibility.Should().Be(Visibility.Collapsed);
         vm.State.CurrentUrl.Should().Be("https://media.example/first.mp4");
@@ -299,7 +318,7 @@ public sealed class PlayerViewModelRecentHistoryTests
         if (!initializing) await OpenAsync(vm, "https://media.example/first.mp4");
         var changed = false;
         vm.PropertyChanged += (_, _) => changed = true;
-        vm.RecentUrls.CollectionChanged += (_, _) => changed = true;
+        vm.RecentItems.CollectionChanged += (_, _) => changed = true;
 
         var disposal = vm.DisposeAsync().AsTask();
         await WaitUntilAsync(() => backend.DisposeCalls == 1);

@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using FluentAssertions;
+using Microsoft.UI.Xaml;
 using MpvShell.App.Services;
 using MpvShell.App.ViewModels;
 using MpvShell.Player.Abstractions.Events;
@@ -71,8 +72,14 @@ public sealed class PlayerViewModelResumeTests
         vm.SetUiDispatcher(action => ui.Writer.TryWrite(action));
         await vm.InitializeAsync();
         await vm.OpenRecentAsync(Movie);
+        var movieRow = vm.RecentItems.Should().ContainSingle().Which;
+        movieRow.ResumeVisibility.Should().Be(Visibility.Collapsed);
         await ApplyAsync(backend, ui, new PlaybackStateChanged(Active(Movie, 29.25, 90)));
         await vm.OpenRecentAsync(Next);
+        await vm.WaitForRecentHistoryAsync();
+        vm.RecentItems[1].Should().BeSameAs(movieRow);
+        movieRow.ResumeVisibility.Should().Be(Visibility.Visible);
+        movieRow.ResumeLabel.Should().Contain("00:29");
         (await history.GetResumePositionAsync(Movie)).Should().Be(29.25);
         (await history.GetResumePositionAsync(Next)).Should().BeNull();
 
@@ -80,6 +87,9 @@ public sealed class PlayerViewModelResumeTests
         await ApplyAsync(backend, ui, new PlaybackStateChanged(Active(Movie, 31, 90)));
         if (end) await ApplyAsync(backend, ui, new EndReached());
         else await vm.StopCommand.ExecuteAsync(null);
+        await vm.WaitForRecentHistoryAsync();
+        vm.RecentItems[0].Should().BeSameAs(movieRow);
+        movieRow.ResumeVisibility.Should().Be(Visibility.Collapsed);
         await vm.DisposeAsync();
 
         (await history.GetResumePositionAsync(Movie)).Should().BeNull();

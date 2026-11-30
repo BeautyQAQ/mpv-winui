@@ -64,7 +64,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
             ? uri.GetLeftPart(UriPartial.Path)
             : Path.GetFileName(State.CurrentUrl);
 
-    private static string FormatTime(double seconds)
+    internal static string FormatTime(double seconds)
     {
         var time = TimeSpan.FromSeconds(double.IsFinite(seconds) ? Math.Max(0, seconds) : 0);
         return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time.Minutes:00}:{time.Seconds:00}" : $"{time.Minutes:00}:{time.Seconds:00}";
@@ -138,10 +138,10 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
 
     public ObservableCollection<TrackInfo> Tracks { get; } = new();
 
-    public ObservableCollection<string> RecentUrls { get; } = new();
+    public ObservableCollection<RecentMediaItem> RecentItems { get; } = new();
     internal bool SuppressRecentMediaRecording { get; set; }
 
-    public Visibility RecentEmptyVisibility => RecentUrls.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility RecentEmptyVisibility => RecentItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
     public string? RecentHistoryMessage
     {
@@ -398,8 +398,11 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         // 清空不打断播放，但清空前仍在加载/查询的媒体不能随后重新进入历史。
         var version = ++_historyVersion;
         _resumeSource = null;
-        RecentUrls.Clear();
-        OnPropertyChanged(nameof(RecentEmptyVisibility));
+        if (RecentItems.Count > 0)
+        {
+            RecentItems.Clear();
+            OnPropertyChanged(nameof(RecentEmptyVisibility));
+        }
         return StartHistoryOperation(() => _recentUrlStore.ClearAsync(CancellationToken.None), version);
     }
 
@@ -827,7 +830,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
             System.Diagnostics.Trace.WriteLine($"[history] 历史操作未完成：{ex.GetType().Name}");
         }
         if (_disposed || _closing || version != _historyVersion) return;
-        RefreshRecentUrls();
+        RefreshRecentItems();
         RecentHistoryMessage = failure ?? _recentUrlStore.PersistenceError;
     }
 
@@ -836,15 +839,26 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         lock (_historyGate) return Task.WhenAll(_historyTasks.ToArray());
     }
 
-    private void RefreshRecentUrls()
+    private void RefreshRecentItems()
     {
-        RecentUrls.Clear();
-
-        foreach (var recentUrl in _recentUrlStore.Items)
+        var entries = _recentUrlStore.Entries;
+        var wasEmpty = RecentItems.Count == 0;
+        for (var index = 0; index < entries.Count; index++)
         {
-            RecentUrls.Add(recentUrl);
+            var entry = entries[index];
+            var existing = RecentItems.FirstOrDefault(item => item.Source == entry.Source);
+            if (existing is null)
+            {
+                RecentItems.Insert(index, new RecentMediaItem(entry));
+                continue;
+            }
+
+            var previous = RecentItems.IndexOf(existing);
+            if (previous != index) RecentItems.Move(previous, index);
+            existing.UpdatePosition(entry.PositionSeconds);
         }
-        OnPropertyChanged(nameof(RecentEmptyVisibility));
+        while (RecentItems.Count > entries.Count) RecentItems.RemoveAt(RecentItems.Count - 1);
+        if (wasEmpty != (RecentItems.Count == 0)) OnPropertyChanged(nameof(RecentEmptyVisibility));
     }
 
     private void ReplaceTracks(IReadOnlyList<TrackInfo> tracks)

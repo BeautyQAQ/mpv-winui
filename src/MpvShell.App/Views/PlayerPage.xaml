@@ -2,12 +2,11 @@
 <Page x:Class="MpvShell.App.Views.PlayerPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:views="using:MpvShell.App.Views"
+    xmlns:vm="using:MpvShell.App.ViewModels"
     Loaded="OnLoaded" Unloaded="OnUnloaded" PreviewKeyDown="OnPlayerPreviewKeyDown"
     KeyDown="OnPlayerKeyDown" GotFocus="OnPlayerGotFocus" LostFocus="OnPlayerLostFocus" IsTabStop="True"
     Language="zh-CN" FontFamily="{ThemeResource ContentControlThemeFontFamily}">
     <Page.Resources>
-        <views:RecentSourceDisplayConverter x:Key="RecentSourceDisplay" />
         <Style x:Key="TransportButton" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
             <Setter Property="MinHeight" Value="44" />
             <Setter Property="MinWidth" Value="44" />
@@ -210,10 +209,14 @@
                                 <TextBlock Text="还没有最近打开记录" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{Binding RecentEmptyVisibility}" />
                                 <TextBlock Text="{Binding RecentHistoryMessage}" Foreground="{ThemeResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
                                            Visibility="{Binding RecentHistoryMessageVisibility}" />
-                                <ListView ItemsSource="{Binding RecentUrls}" IsItemClickEnabled="True" ItemClick="OnRecentMediaClicked" SelectionMode="None" AutomationProperties.Name="最近打开列表">
-                                    <ListView.ItemTemplate><DataTemplate>
-                                        <TextBlock Text="{Binding Converter={StaticResource RecentSourceDisplay}}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                                   ToolTipService.ToolTip="{Binding Converter={StaticResource RecentSourceDisplay}, ConverterParameter=Tooltip}" />
+                                <ListView ItemsSource="{Binding RecentItems}" IsItemClickEnabled="True" ItemClick="OnRecentMediaClicked" SelectionMode="None" AutomationProperties.Name="最近打开列表">
+                                    <ListView.ItemTemplate><DataTemplate x:DataType="vm:RecentMediaItem">
+                                        <StackPanel Spacing="2" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Tooltip}"
+                                                    AutomationProperties.Name="{x:Bind AccessibleLabel, Mode=OneWay}">
+                                            <TextBlock Text="{x:Bind Label}" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{x:Bind ResumeLabel, Mode=OneWay}" Visibility="{x:Bind ResumeVisibility, Mode=OneWay}"
+                                                       Style="{ThemeResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </StackPanel>
                                     </DataTemplate></ListView.ItemTemplate>
                                 </ListView>
                             </StackPanel>
@@ -222,7 +225,7 @@
                     </Grid>
                 </Border>
             </Grid>
-            <Border x:Name="TransportChrome" Grid.Row="2" Padding="16,8,16,12" Style="{StaticResource SurfaceCard}" Visibility="{Binding TransportVisibility}">
+            <Border x:Name="TransportChrome" Grid.Row="2" Padding="16,8,16,12" Style="{StaticResource SurfaceCard}" Visibility="Collapsed">
                 <ContentControl x:Name="TransportControls" IsEnabled="False" HorizontalContentAlignment="Stretch">
                     <StackPanel Spacing="6">
                         <Grid ColumnSpacing="12">

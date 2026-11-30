@@ -79,6 +79,8 @@ public sealed partial class PlayerPage : Page
         });
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         DataContext = ViewModel;
+        RootGrid.SizeChanged += OnPlayerSizeChanged;
+        UpdateTransportVisibility();
         RootGrid.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(OnAnyPointerMoved), true);
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnAnyPointerPressed), true);
         RootGrid.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler(OnAnyPointerReleased), true);
@@ -298,6 +300,15 @@ public sealed partial class PlayerPage : Page
     }
 
     private async void OnVideoSurfaceSizeChanged(object sender, SizeChangedEventArgs e) => await ResizeVideoAsync();
+    private void OnPlayerSizeChanged(object sender, SizeChangedEventArgs e) => UpdateTransportVisibility();
+
+    private void UpdateTransportVisibility()
+    {
+        // 紧凑窗口给最近列表留出滚动空间。改变窗口大小或打开、关闭列表都重新计算。
+        TransportChrome.Visibility = RootGrid.ActualHeight < 520 && ViewModel.State.CurrentOverlay == OverlayKind.Osd
+            ? Visibility.Collapsed : ViewModel.TransportVisibility;
+    }
+
     private async void OnXamlRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
         if (_ready) _displayOutputMonitor?.Refresh();
@@ -434,8 +445,8 @@ public sealed partial class PlayerPage : Page
 
     private async void OnRecentMediaClicked(object sender, ItemClickEventArgs e)
     {
-        if (!_ready || _releaseTask is not null || e.ClickedItem is not string source) return;
-        await ViewModel.OpenRecentAsync(source);
+        if (!_ready || _releaseTask is not null || e.ClickedItem is not RecentMediaItem item) return;
+        await ViewModel.OpenRecentAsync(item.Source);
         if (_ready && _releaseTask is null) RestartAutoHideTimer();
     }
 
@@ -696,6 +707,7 @@ public sealed partial class PlayerPage : Page
 
     private async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PlayerViewModel.TransportVisibility)) UpdateTransportVisibility();
         if (e.PropertyName is nameof(PlayerViewModel.IsLoading) or nameof(PlayerViewModel.IsBuffering))
             RestartAutoHideTimer();
         if (e.PropertyName == nameof(PlayerViewModel.HasTerminalFailure) && ViewModel.HasTerminalFailure)

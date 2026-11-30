@@ -103,12 +103,16 @@ public sealed class RecentUrlStoreTests
         var store = new RecentUrlStore(storage);
         await store.InitializeAsync();
         var earlierItems = store.Items;
+        var earlierEntries = store.Entries;
 
         await store.AddAsync("https://example.com/new.mp4");
 
         store.Items.Should().Equal("https://example.com/new.mp4", "https://example.com/old.mp4");
         storage.StoredItems.Should().Equal(store.Items);
         earlierItems.Should().Equal("https://example.com/old.mp4");
+        earlierEntries.Should().Equal(new RecentMediaEntry("https://example.com/old.mp4"));
+        Action changeEntry = () => ((IList<RecentMediaEntry>)store.Entries)[0] = new("changed");
+        changeEntry.Should().Throw<NotSupportedException>();
         Action mutation = () => ((IList<string>)store.Items)[0] = "https://example.com/changed.mp4";
         mutation.Should().Throw<NotSupportedException>();
     }

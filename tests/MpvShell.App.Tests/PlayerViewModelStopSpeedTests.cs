@@ -76,7 +76,7 @@ public sealed class PlayerViewModelStopSpeedTests
         else loaded.SetResult();
         await load;
 
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         vm.Tracks.Should().BeEmpty();
         vm.State.CurrentUrl.Should().Be("current.mp4");
         vm.ErrorMessage.Should().BeNull("用户停止加载不应展示取消或旧加载错误");
@@ -99,7 +99,7 @@ public sealed class PlayerViewModelStopSpeedTests
         tracks.SetResult([new(1, "audio", null, "迟到的音轨", true)]);
         await load;
 
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
         vm.Tracks.Should().BeEmpty();
         vm.InfoPanel.VideoSummary.Should().NotContain("hevc");
     }
@@ -172,7 +172,7 @@ public sealed class PlayerViewModelStopSpeedTests
         loaded.SetResult();
         await load;
 
-        vm.RecentUrls.Should().ContainSingle().Which.Should().Be("https://media.example/next.mp4");
+        vm.RecentItems.Should().ContainSingle().Which.Source.Should().Be("https://media.example/next.mp4");
         vm.State.CurrentUrl.Should().Be("https://media.example/next.mp4");
         vm.ErrorMessage.Should().BeNull();
     }

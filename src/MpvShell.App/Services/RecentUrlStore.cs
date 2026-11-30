@@ -24,6 +24,7 @@ public sealed class RecentUrlStore
     }
 
     public IReadOnlyList<string> Items => Array.AsReadOnly(_entries.Select(entry => entry.Source).ToArray());
+    internal IReadOnlyList<RecentMediaEntry> Entries => Array.AsReadOnly(_entries);
 
     public string? PersistenceError { get; private set; }
 

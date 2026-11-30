@@ -76,7 +76,7 @@ public sealed class PlayerViewModelTrackSelectionTests
 
         attachments.Should().Equal(path);
         vm.State.Should().Be(before with { AreControlsVisible = true });
-        vm.RecentUrls.Should().Equal(movie);
+        vm.RecentItems.Select(item => item.Source).Should().Equal(movie);
         vm.UrlText.Should().Be(movie);
         vm.Tracks.Should().BeEmpty("新增轨道与选中状态以原生事件为准");
         vm.ErrorMessage.Should().BeNull();
@@ -95,7 +95,7 @@ public sealed class PlayerViewModelTrackSelectionTests
 
         vm.StatusMessage.Should().Be("请先打开视频。");
         vm.State.CurrentUrl.Should().BeNull();
-        vm.RecentUrls.Should().BeEmpty();
+        vm.RecentItems.Should().BeEmpty();
     }
 
     [Fact]

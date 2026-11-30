@@ -117,7 +117,7 @@ public sealed class PlayerViewModelEventTests
         await vm.InitializeAsync();
         vm.State = PlaybackState.Initial with { IsStopped = false, IsSeekable = true, CurrentUrl = "current.mp4" };
         vm.UrlText = "next.mp4";
-        var recentUrls = vm.RecentUrls.ToArray();
+        var recentItems = vm.RecentItems.ToArray();
 
         var load = vm.OpenUrlCommand.ExecuteAsync(null);
         try
@@ -129,7 +129,7 @@ public sealed class PlayerViewModelEventTests
             await load.WaitAsync(TimeSpan.FromSeconds(5));
 
             vm.State.Should().Be(terminalState);
-            vm.RecentUrls.Should().Equal(recentUrls);
+            vm.RecentItems.Should().Equal(recentItems);
             vm.ErrorMessage.Should().Be("渲染不可恢复");
         }
         finally { completion.TrySetResult(); }

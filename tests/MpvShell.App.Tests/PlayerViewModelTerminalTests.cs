@@ -65,7 +65,7 @@ public sealed class PlayerViewModelTerminalTests
             vm.State.Should().Be(terminal);
             vm.ErrorMessage.Should().Be("会话已关闭");
             vm.Tracks.Should().Equal(original, next);
-            vm.RecentUrls.Should().BeEmpty();
+            vm.RecentItems.Should().BeEmpty();
 
             backend.Publish(new PlaybackStateChanged(terminal with { IsPlaying = true, PositionSeconds = 99 }));
             await ui.RunNextAsync();
