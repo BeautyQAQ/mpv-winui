@@ -24,6 +24,8 @@ namespace MpvShell.App.Views;
 
 public sealed partial class PlayerPage : Page
 {
+    private static readonly string[] MediaFileExtensions = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".ts", ".m4v", ".mp3", ".flac", ".wav"];
+    private static readonly string[] SubtitleFileExtensions = [".srt", ".ass"];
     private DispatcherQueueTimer? _autoHideTimer;
     private DispatcherQueueTimer? _interactionTimer;
     private Point? _dragStartPoint;
@@ -372,9 +374,7 @@ public sealed partial class PlayerPage : Page
             }
             finally { deferral.Complete(); }
 
-            var extension = Path.GetExtension(path);
-            if (extension.Equals(".srt", StringComparison.OrdinalIgnoreCase) ||
-                extension.Equals(".ass", StringComparison.OrdinalIgnoreCase))
+            if (SubtitleFileExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             {
                 // 拖入时正在换片，即使读取文件期间新片已打开，也不能把字幕附到新片上。
                 if (!wasLoading) await ViewModel.AddExternalSubtitleAsync(path, mediaVersion);
@@ -390,8 +390,17 @@ public sealed partial class PlayerPage : Page
         }
     }
 
-    private async void OnOpenFileClicked(object sender, RoutedEventArgs e)
+    private async void OnOpenFileClicked(object sender, RoutedEventArgs e) => await PickFileAsync(forSubtitle: false);
+
+    private async void OnAddSubtitleClicked(object sender, RoutedEventArgs e) => await PickFileAsync(forSubtitle: true);
+
+    private async Task PickFileAsync(bool forSubtitle)
     {
+        if (_filePickerOpen || !_ready || (forSubtitle && !ViewModel.CanAddExternalSubtitle)) return;
+        // 选择器打开期间可能换片，返回时字幕仍只属于打开选框时的媒体。
+        var mediaVersion = ViewModel.MediaOperationVersion;
+        bool IsCurrent() => _ready && _releaseTask is null &&
+            (!forSubtitle || (mediaVersion == ViewModel.MediaOperationVersion && ViewModel.CanAddExternalSubtitle));
         try
         {
             _filePickerOpen = true;
@@ -401,13 +410,30 @@ public sealed partial class PlayerPage : Page
             var picker = new FileOpenPicker(window.AppWindow.Id)
             {
                 SuggestedStartLocation = PickerLocationId.VideosLibrary,
-                CommitButtonText = "播放",
-                FileTypeFilter = { ".mp4", ".mkv", ".webm", ".mov", ".avi", ".ts", ".m4v", ".mp3", ".flac", ".wav" },
+                CommitButtonText = forSubtitle ? "添加字幕" : "播放",
             };
+            foreach (var extension in forSubtitle ? SubtitleFileExtensions : MediaFileExtensions)
+                picker.FileTypeFilter.Add(extension);
             var file = await picker.PickSingleFileAsync();
-            if (file is not null) await OpenMediaAsync(file.Path);
+            if (file is null || !IsCurrent()) return;
+            if (forSubtitle)
+            {
+                if (SubtitleFileExtensions.Contains(Path.GetExtension(file.Path), StringComparer.OrdinalIgnoreCase))
+                    await ViewModel.AddExternalSubtitleAsync(file.Path, mediaVersion);
+                else
+                    ViewModel.ReportError("请选择 .srt 或 .ass 字幕文件。");
+                if (IsCurrent() && ViewModel.ErrorMessage is not null && ViewModel.State.CurrentOverlay == OverlayKind.Tracks)
+                    ViewModel.ShowControlsCommand.Execute(null);
+            }
+            else await OpenMediaAsync(file.Path);
         }
-        catch (Exception ex) { ViewModel.ReportError($"打开文件失败：{ex.Message}"); }
+        catch (Exception ex)
+        {
+            if (!IsCurrent()) return;
+            if (forSubtitle && ViewModel.State.CurrentOverlay == OverlayKind.Tracks)
+                ViewModel.ShowControlsCommand.Execute(null);
+            ViewModel.ReportError($"打开文件失败：{ex.Message}");
+        }
         finally { _filePickerOpen = false; RestartAutoHideTimer(); }
     }
 

@@ -610,7 +610,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     internal async Task AddExternalSubtitleAsync(string path, long mediaVersion)
     {
         if (!IsCurrentMediaOperation(mediaVersion) || IsLoading || IsStopping) return;
-        if (State.IsStopped || _hasReachedEnd || string.IsNullOrWhiteSpace(State.CurrentUrl))
+        if (!CanAddExternalSubtitle)
         {
             ReportError("请先打开视频。");
             return;

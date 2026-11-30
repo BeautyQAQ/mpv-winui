@@ -21,6 +21,7 @@ public sealed class PlayerViewModelPresentationTests
         vm.StatusVisibility.Should().Be(Visibility.Collapsed);
         vm.CanTogglePlayback.Should().BeFalse();
         vm.CanStopPlayback.Should().BeFalse();
+        vm.CanAddExternalSubtitle.Should().BeFalse();
         vm.CanSelectTracks.Should().BeFalse();
         vm.PlaybackDisabledReason.Should().Contain("打开媒体");
         vm.SeekDisabledReason.Should().Contain("播放媒体");
@@ -40,17 +41,21 @@ public sealed class PlayerViewModelPresentationTests
         vm.TransportVisibility.Should().Be(Visibility.Visible);
         vm.PlayPauseLabel.Should().Be("暂停");
         vm.PlayPauseGlyph.Should().Be("\uE769");
-        notifications.Should().Contain(new[] { nameof(vm.IdleSurfaceVisibility), nameof(vm.TransportVisibility), nameof(vm.PlayPauseGlyph) });
+        vm.CanAddExternalSubtitle.Should().BeTrue("没有内嵌字幕的媒体也可以添加字幕");
+        notifications.Should().Contain(new[] { nameof(vm.IdleSurfaceVisibility), nameof(vm.TransportVisibility),
+            nameof(vm.PlayPauseGlyph), nameof(vm.CanAddExternalSubtitle) });
 
         vm.State = vm.State with { AreControlsVisible = false };
         vm.TransportVisibility.Should().Be(Visibility.Collapsed);
         vm.IdleSurfaceVisibility.Should().Be(Visibility.Collapsed);
 
         vm.State = vm.State with { IsPlaying = false, AreControlsVisible = true };
+        vm.CanAddExternalSubtitle.Should().BeTrue();
         vm.PlayPauseGlyph.Should().Be("\uE768");
         vm.IdleSurfaceVisibility.Should().Be(Visibility.Collapsed);
 
         vm.State = vm.State with { IsStopped = true };
+        vm.CanAddExternalSubtitle.Should().BeFalse();
         vm.IdleSurfaceVisibility.Should().Be(Visibility.Visible);
         vm.TransportVisibility.Should().Be(Visibility.Visible);
     }
@@ -90,6 +95,7 @@ public sealed class PlayerViewModelPresentationTests
             vm.StatusProgressVisibility.Should().Be(Visibility.Visible);
             vm.CanTogglePlayback.Should().BeFalse();
             vm.CanStopPlayback.Should().BeTrue();
+            vm.CanAddExternalSubtitle.Should().BeFalse();
             vm.CanSeek.Should().BeFalse();
             vm.SeekDisabledReason.Should().Contain("正在打开");
 
@@ -157,7 +163,13 @@ public sealed class PlayerViewModelPresentationTests
         await using var vm = Create(backend, ui);
         await vm.InitializeAsync();
 
+        bool? lastNotifiedAvailability = null;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(vm.CanAddExternalSubtitle)) lastNotifiedAvailability = vm.CanAddExternalSubtitle;
+        };
         await ui.ApplyAsync(backend, new EndReached());
+        lastNotifiedAvailability.Should().BeFalse();
         await ui.ApplyAsync(backend, new BufferingChanged(true));
         vm.StatusTitle.Should().Be("播放结束");
         vm.IsStatusBusy.Should().BeFalse();
@@ -165,6 +177,7 @@ public sealed class PlayerViewModelPresentationTests
 
         await ui.ApplyAsync(backend, new BufferingChanged(false));
         await ui.ApplyAsync(backend, new PlaybackStateChanged(vm.State with { IsPlaying = true, PositionSeconds = 0 }));
+        lastNotifiedAvailability.Should().BeTrue();
         vm.StatusVisibility.Should().Be(Visibility.Collapsed);
     }
 
@@ -220,6 +233,7 @@ public sealed class PlayerViewModelPresentationTests
         vm.CanTogglePlayback.Should().BeFalse();
         vm.CanStopPlayback.Should().BeFalse();
         vm.CanSelectTracks.Should().BeFalse();
+        vm.CanAddExternalSubtitle.Should().BeFalse();
         vm.CanChangeSpeed.Should().BeFalse();
         vm.CanAdjustVolume.Should().BeFalse();
         vm.PlaybackDisabledReason.Should().Contain("重新启动");

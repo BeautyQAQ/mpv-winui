@@ -23,6 +23,7 @@ public sealed class PlayerViewModelStopSpeedTests
         var request = vm.StopCommand.ExecuteAsync(null);
 
         vm.IsStopping.Should().BeTrue();
+        vm.CanAddExternalSubtitle.Should().BeFalse();
         vm.State.IsStopped.Should().BeFalse();
         stopped.SetResult();
         await request;

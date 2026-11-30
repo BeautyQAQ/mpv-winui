@@ -65,6 +65,7 @@ public partial class PlayerViewModel
     public bool CanStopPlayback => !_disposed && !HasTerminalFailure && !IsStopping && (IsLoading || !State.IsStopped);
     public bool CanChangeSpeed => !_disposed && !HasTerminalFailure && !IsStopping;
     public bool CanAdjustVolume => !_disposed && !HasTerminalFailure && !IsStopping;
+    public bool CanAddExternalSubtitle => CanTogglePlayback && !State.IsStopped && !_hasReachedEnd;
     public bool CanSelectTracks => !_disposed && !HasTerminalFailure && !IsStopping && !IsLoading && !State.IsStopped && Tracks.Count > 0;
     public string PlaybackDisabledReason => CanTogglePlayback ? string.Empty : UnavailableReason ?? "请先打开媒体。";
     public string StopDisabledReason => CanStopPlayback ? string.Empty : UnavailableReason ?? "当前没有正在播放的媒体。";
@@ -145,6 +146,7 @@ public partial class PlayerViewModel
         OnPropertyChanged(nameof(CanStopPlayback));
         OnPropertyChanged(nameof(CanChangeSpeed));
         OnPropertyChanged(nameof(CanAdjustVolume));
+        OnPropertyChanged(nameof(CanAddExternalSubtitle));
         OnPropertyChanged(nameof(CanSelectTracks));
         OnPropertyChanged(nameof(PlaybackDisabledReason));
         OnPropertyChanged(nameof(StopDisabledReason));

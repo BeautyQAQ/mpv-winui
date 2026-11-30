@@ -189,7 +189,12 @@
                                 <TextBlock Text="当前媒体没有音轨" Visibility="{Binding AudioTracksEmptyVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ListView ItemsSource="{Binding AudioTrackOptions}" IsEnabled="{Binding CanSelectTracks}" IsItemClickEnabled="True"
                                           ItemClick="OnTrackOptionClicked" SelectionMode="None" ItemTemplate="{StaticResource TrackOptionTemplate}" AutomationProperties.Name="音轨列表" />
-                                <TextBlock Text="字幕" Style="{StaticResource PanelHeading}" />
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock Text="字幕" Style="{StaticResource PanelHeading}" Margin="0" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Content="添加本地字幕…" Click="OnAddSubtitleClicked"
+                                            IsEnabled="{Binding CanAddExternalSubtitle}" />
+                                </Grid>
                                 <TextBlock Text="可拖入 .srt 或 .ass 字幕文件" Visibility="{Binding SubtitleTracksEmptyVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ListView ItemsSource="{Binding SubtitleTrackOptions}" IsEnabled="{Binding CanSelectTracks}" IsItemClickEnabled="True"
                                           ItemClick="OnTrackOptionClicked" SelectionMode="None" ItemTemplate="{StaticResource TrackOptionTemplate}" AutomationProperties.Name="字幕列表" />
