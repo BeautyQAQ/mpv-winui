@@ -38,6 +38,47 @@ public sealed class BackendPlaylistRedirectTests
     }
 
     [Fact]
+    public async Task Automatic_playlist_advance_should_reject_subtitle_delay_from_the_previous_entry()
+    {
+        using var media = new PlaylistMedia();
+        var name = Path.GetFileName(media.WavePath);
+        var playlist = media.WritePlaylist("two.m3u", name, name);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var token = timeout.Token;
+        await using var session = CreateSession();
+        await using var backend = new LibMpvBackend(session);
+        await backend.InitializeAsync(token);
+        await backend.LoadUrlAsync(playlist, token);
+        await backend.SetVolumeAsync(36, token);
+        var states = await ReadUntilVolumeAsync(backend, 36, token);
+        var first = states.OfType<PlaybackStateChanged>().Last().State.MediaGeneration;
+        first.Should().BeGreaterThan(0);
+        (await backend.SetSubtitleDelayAsync(0.5, token, first)).Should().Be(0.5);
+        await backend.SetPositionAsync(6, token);
+        // 音频仍会播放到下一条目，而对字幕的修改排在图形租约后，直到第二条目已开始。
+        var lease = await session.SuspendVideoForRecoveryAsync(token);
+        Task<double> queued;
+        try
+        {
+            queued = backend.SetSubtitleDelayAsync(-1, token, first);
+            queued.IsCompleted.Should().BeFalse();
+            await foreach (var entry in backend.ObserveEventsAsync(token))
+            {
+                if (entry is PlaybackStateChanged { State: var state } && state.MediaGeneration > first && state.IsPlaying)
+                    break;
+            }
+        }
+        finally { await session.AbortVideoRecoveryAsync(lease); }
+
+        Func<Task> queuedClick = () => queued;
+        await queuedClick.Should().ThrowAsync<OperationCanceledException>();
+        Func<Task> staleClick = () => backend.SetSubtitleDelayAsync(-0.5, token, first);
+        await staleClick.Should().ThrowAsync<OperationCanceledException>();
+        (await session.GetPropertyAsync("playlist-playing-pos", token)).Should().Be(1L);
+        (await session.GetPropertyAsync("sub-delay", token)).Should().Be(0d);
+    }
+
+    [Fact]
     public async Task A_redirected_media_error_should_reach_the_load_caller_and_allow_a_later_load()
     {
         using var media = new PlaylistMedia();

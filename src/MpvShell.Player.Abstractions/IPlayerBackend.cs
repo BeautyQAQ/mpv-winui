@@ -29,6 +29,8 @@ public interface IPlayerBackend : IAsyncDisposable
     Task<IReadOnlyList<TrackInfo>> GetTracksAsync(CancellationToken cancellationToken);
     Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken);
     Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken);
+    /// <summary>设置当前媒体的字幕偏移并返回实际秒数。正值延后，负值提前；换片或重播时归零。</summary>
+    Task<double> SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken, long? expectedMediaGeneration = null);
     /// <summary>为当前已加载的媒体添加并选中本地字幕；实际轨道列表由事件流同步。</summary>
     Task AddSubtitleAsync(string path, CancellationToken cancellationToken);
     Task<InfoPanelSnapshot> GetInfoSnapshotAsync(CancellationToken cancellationToken);

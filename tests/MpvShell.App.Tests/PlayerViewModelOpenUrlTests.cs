@@ -83,6 +83,7 @@ public sealed class PlayerViewModelOpenUrlTests
 
         public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task<double> SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken, long? expectedMediaGeneration = null) => Task.FromResult(seconds);
         public Task AddSubtitleAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task<bool> TryResumeAsync(string source, double position, CancellationToken cancellationToken) => Task.FromResult(false);
         public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;

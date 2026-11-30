@@ -232,6 +232,70 @@ public sealed class VideoHlsSubtitleIntegrationTests
     }
 
     [MediaAcceptanceFact]
+    public async Task Subtitle_delay_should_advance_delay_and_reset_paused_cues_and_start_next_media_at_zero()
+    {
+        await using var fixture = new MediaAcceptanceFixture("subtitle-delay");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var session = CreateSession();
+        await using var backend = new LibMpvBackend(session);
+        fixture.Observe(backend, session);
+        await backend.InitializeAsync(token);
+        byte[]? presented = null;
+        await using var graphics = new MediaFrameProbe(session, pixels => Volatile.Write(ref presented, pixels));
+        await graphics.InitializeAsync(token);
+        fixture.Record("Adapter", graphics.Adapter);
+        var subtitlePath = Path.Combine(Path.GetTempPath(), $"mpvshell-delay-{Guid.NewGuid():N}.srt");
+        try
+        {
+            await File.WriteAllTextAsync(subtitlePath, "1\n00:00:01,750 --> 00:00:02,250\nSUBTITLE TIMING\n", token);
+            await backend.LoadUrlAsync(fixture.FilePath("video-only.mkv"), token);
+            await SeekPausedAsync(backend, session, 1.5, token);
+            var baseline = await graphics.CaptureAsync(token);
+            baseline[(MediaFrameProbe.Height / 2 * MediaFrameProbe.Width + MediaFrameProbe.Width / 2) * 4]
+                .Should().BeGreaterThan(100, "固定样本应已显示蓝色画面");
+            await backend.AddSubtitleAsync(subtitlePath, token);
+            await WaitTrackAsync(backend, 1, token);
+            var checks = new List<object>();
+            fixture.Record("PausedPixelChecks", checks);
+
+            async Task CheckDelayAsync(double delay, bool visible)
+            {
+                var position = await session.GetPropertyAsync("time-pos", token);
+                (await backend.SetSubtitleDelayAsync(delay, token)).Should().Be(delay);
+
+                // 只观察已由 mpv 主动唤醒并呈现的帧。主动要求绘制会掩盖暂停时未刷新的问题。
+                var changed = 0;
+                using var redraw = CancellationTokenSource.CreateLinkedTokenSource(token);
+                redraw.CancelAfter(TimeSpan.FromSeconds(4));
+                await WaitUntilAsync(() =>
+                {
+                    changed = MediaFrameProbe.ChangedPixels(baseline, Volatile.Read(ref presented)!, 100, MediaFrameProbe.Height);
+                    return Task.FromResult(visible ? changed > 100 : changed < 10);
+                }, redraw.Token);
+                (await session.GetPropertyAsync("pause", token)).Should().Be(true);
+                (await session.GetPropertyAsync("time-pos", token)).Should().Be(position);
+                checks.Add(new { Position = position, Delay = delay, Visible = visible, ChangedPixels = changed });
+            }
+
+            await CheckDelayAsync(-0.5, visible: true);
+            await CheckDelayAsync(0, visible: false);
+            await SeekPausedAsync(backend, session, 2.5, token);
+            await CheckDelayAsync(0.5, visible: true);
+
+            await backend.LoadUrlAsync(fixture.FilePath("multitrack.mkv"), token);
+            (await session.GetPropertyAsync("sub-delay", token)).Should().Be(0.0, "换片后 mpv 实际使用的字幕偏移应归零");
+            fixture.Events.OfType<BackendFaulted>().Should().BeEmpty();
+        }
+        finally
+        {
+            try { await session.CommandAsync(["stop"], CancellationToken.None); }
+            finally { File.Delete(subtitlePath); }
+        }
+        fixture.Pass();
+    }
+
+    [MediaAcceptanceFact]
     public async Task Switching_media_should_clear_old_tracks_color_cache_and_codec_information()
     {
         await using var fixture = new MediaAcceptanceFixture("media-information");

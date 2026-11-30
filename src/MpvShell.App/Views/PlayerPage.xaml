@@ -198,6 +198,14 @@
                                 <TextBlock Text="可拖入 .srt 或 .ass 字幕文件" Visibility="{Binding SubtitleTracksEmptyVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ListView ItemsSource="{Binding SubtitleTrackOptions}" IsEnabled="{Binding CanSelectTracks}" IsItemClickEnabled="True"
                                           ItemClick="OnTrackOptionClicked" SelectionMode="None" ItemTemplate="{StaticResource TrackOptionTemplate}" AutomationProperties.Name="字幕列表" />
+                                <TextBlock Text="字幕时间" Style="{StaticResource PanelHeading}" />
+                                <TextBlock Text="{Binding SubtitleDelayLabel}" AutomationProperties.LiveSetting="Polite" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button Content="提前 0.1 秒" Command="{Binding AdvanceSubtitlesCommand}" IsEnabled="{Binding CanAdjustSubtitleDelay}" />
+                                    <Button Content="延后 0.1 秒" Command="{Binding DelaySubtitlesCommand}" IsEnabled="{Binding CanAdjustSubtitleDelay}" />
+                                    <Button Content="重置" Command="{Binding ResetSubtitleDelayCommand}" IsEnabled="{Binding CanAdjustSubtitleDelay}"
+                                            AutomationProperties.Name="重置字幕时间" />
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

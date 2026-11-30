@@ -12,6 +12,7 @@ internal sealed class MediaFrameProbe : IAsyncDisposable
     internal const int Width = 320, Height = 180;
     private readonly MpvPlayerSession _session;
     private readonly RenderWorker _worker;
+    private readonly Action<byte[]>? _onFramePresented;
     private D3D11DeviceManager? _device;
     private CompositionSwapChain? _swapChain;
     private AngleContext? _angle;
@@ -20,9 +21,10 @@ internal sealed class MediaFrameProbe : IAsyncDisposable
     private Exception? _failure;
     internal string? Adapter { get; private set; }
 
-    internal MediaFrameProbe(MpvPlayerSession session)
+    internal MediaFrameProbe(MpvPlayerSession session, Action<byte[]>? onFramePresented = null)
     {
         _session = session;
+        _onFramePresented = onFramePresented;
         _worker = new RenderWorker(Render, error => { _failure = error; _capture?.TrySetException(error); });
     }
 
@@ -63,10 +65,15 @@ internal sealed class MediaFrameProbe : IAsyncDisposable
         if (!_render.Update() && _capture is null) return;
         _render.Render(0, Width, Height, false, _angle.GlInternalFormat, _angle.ColorDepth);
         _angle.PreparePresent();
-        byte[]? pixels = _capture is null ? null : ReadPixels();
+        byte[]? pixels = _capture is null && _onFramePresented is null ? null : ReadPixels();
         _swapChain!.Present();
         _render.ReportSwap();
-        if (pixels is not null) { _capture!.TrySetResult(pixels); _capture = null; }
+        if (pixels is not null)
+        {
+            _onFramePresented?.Invoke(pixels);
+            _capture?.TrySetResult(pixels);
+            _capture = null;
+        }
     }
 
     private byte[] ReadPixels()

@@ -306,8 +306,8 @@ public sealed partial class PlayerPage : Page
 
     private void UpdateTransportVisibility()
     {
-        // 紧凑窗口给最近列表留出滚动空间。改变窗口大小或打开、关闭列表都重新计算。
-        TransportChrome.Visibility = RootGrid.ActualHeight < 520 && ViewModel.State.CurrentOverlay == OverlayKind.Osd
+        // 窗口较矮时，把底部控制区的空间留给正在操作的列表。
+        TransportChrome.Visibility = RootGrid.ActualHeight < 520 && ViewModel.State.CurrentOverlay is (OverlayKind.Osd or OverlayKind.Tracks)
             ? Visibility.Collapsed : ViewModel.TransportVisibility;
     }
 

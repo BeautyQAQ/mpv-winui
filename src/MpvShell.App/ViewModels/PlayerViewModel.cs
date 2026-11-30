@@ -531,6 +531,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         {
             await _backend.PlayAsync(loadCts.Token);
             if (!IsCurrentMediaOperation(version)) return;
+            ResetSubtitleDelayForMedia();
             if (historyVersion == _historyVersion) _resumeSource = source;
             // 重播成功后仍由后端事件提供播放/停止、轨道与媒体信息，不虚构新媒体状态。
             ErrorMessage = null;
@@ -777,6 +778,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         IsBuffering = false;
         await _backend.LoadUrlAsync(url, cancellationToken);
         if (!IsCurrentMediaOperation(version)) return;
+        ResetSubtitleDelayForMedia();
 
         var info = await _backend.GetInfoSnapshotAsync(cancellationToken);
         if (!IsCurrentMediaOperation(version)) return;
@@ -939,6 +941,8 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         {
             case PlaybackStateChanged stateChanged:
                 _lastBackendPlayback = stateChanged.State;
+                if (State.MediaGeneration != stateChanged.State.MediaGeneration || (!State.IsStopped && stateChanged.State.IsStopped))
+                    ResetSubtitleDelayForMedia();
                 if (_resumeTargetAwaitingPosition is double target && stateChanged.State.PositionSeconds >= target &&
                     _resumeSource is { } resumed && MatchesObservedSource(resumed))
                     _resumeTargetAwaitingPosition = null;

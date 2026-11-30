@@ -139,6 +139,26 @@ public sealed partial class MpvPlayerSession : IMpvPlayerSession
     internal Task<object?> GetPropertyAsync(string name, CancellationToken cancellationToken) =>
         RequestAsync((handle, id) => MpvNative.GetPropertyAsync(handle, id, name, MpvFormat.Node), cancellationToken);
 
+    internal async Task SetFileSubtitleDelayAsync(long entryId, double seconds, CancellationToken cancellationToken)
+    {
+        if (await GetPropertyAsync("playlist-playing-pos", cancellationToken).ConfigureAwait(false) is not long index || index < 0)
+            throw new OperationCanceledException("字幕所属的媒体已结束。");
+        // mpv 执行 set 时才展开属性名。恢复租约或事件排队期间若自动换片，两个条件不再同时满足，
+        // 空属性名会拒绝本次写入；本片的有效设置由 mpv 重绘并在卸载后还原。
+        var option = FormattableString.Invariant($$$"""${?playlist/{{{index}}}/id=={{{entryId}}}:${?playlist/{{{index}}}/playing:file-local-options/sub-delay}}""");
+        try
+        {
+            await CommandAsync(["expand-properties", "set", option, seconds.ToString("R", CultureInfo.InvariantCulture)],
+                cancellationToken, completeAfterSubmission: true).ConfigureAwait(false);
+        }
+        catch (MpvException error) when (error.ErrorCode == -12) // MPV_ERROR_COMMAND
+        {
+            if (await GetPlayingEntryIdAsync(CancellationToken.None).ConfigureAwait(false) != entryId)
+                throw new OperationCanceledException("媒体已切换，取消调整字幕时间。", error);
+            throw;
+        }
+    }
+
     internal Task<object?> SetPropertyAsync(string name, object value, CancellationToken cancellationToken) =>
         MutatePlaybackAsync(() => SetPropertyCoreAsync(name, value, cancellationToken), cancellationToken,
             allowAfterRenderingFailure: name is "volume" or "mute" || name == "pause" && value is true);

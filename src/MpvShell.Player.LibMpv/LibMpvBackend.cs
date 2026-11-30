@@ -25,6 +25,7 @@ public sealed class LibMpvBackend : IPlayerBackend
     private bool _ended;
     private bool _awaitingStart;
     private long? _pendingEntryId;
+    private long? _playingEntryId;
     private bool _mediaActive;
     private bool _isBuffering;
     private bool _ignoreStoppedMediaEvents;
@@ -288,6 +289,33 @@ public sealed class LibMpvBackend : IPlayerBackend
     public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => SetAsync("aid", trackId <= 0 ? "no" : trackId, cancellationToken);
     public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) => SetAsync("sid", trackId <= 0 ? "no" : trackId, cancellationToken);
 
+    public async Task<double> SetSubtitleDelayAsync(double seconds, CancellationToken cancellationToken, long? expectedMediaGeneration = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!float.IsFinite((float)seconds)) throw new ArgumentOutOfRangeException(nameof(seconds));
+        var mediaVersion = expectedMediaGeneration ?? GetLoadedMediaVersion()
+            ?? throw new InvalidOperationException("请先打开媒体，再调整字幕时间。");
+
+        await _mediaSubmissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            long entryId;
+            lock (_stateGate)
+            {
+                if (mediaVersion != GetLoadedMediaVersion() || _playingEntryId is not long playingId)
+                    throw new OperationCanceledException("媒体已切换，取消调整字幕时间。");
+                entryId = playingId;
+            }
+            await _session.SetFileSubtitleDelayAsync(entryId, seconds, cancellationToken).ConfigureAwait(false);
+            var applied = await _session.GetPropertyAsync("sub-delay", CancellationToken.None).ConfigureAwait(false);
+            if (mediaVersion != GetLoadedMediaVersion())
+                throw new OperationCanceledException("媒体已切换，取消调整字幕时间。");
+            return applied is double value && double.IsFinite(value)
+                ? value : throw new InvalidOperationException("无法读取字幕时间偏移。");
+        }
+        finally { _mediaSubmissionGate.Release(); }
+    }
+
     public async Task AddSubtitleAsync(string path, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -415,13 +443,14 @@ public sealed class LibMpvBackend : IPlayerBackend
                     _events.ResetMedia();
                     _awaitingStart = false;
                     _mediaVersion++;
+                    _playingEntryId = playerEvent.PlaylistEntryId;
                     if (_memoryProbe is not null) _memoryProbe.HasError = false;
                     _loaded = false;
                     _ended = false;
                     _mediaActive = true;
                     PublishBuffering(false);
                     ClearMedia();
-                    _state = _state with { IsStopped = false };
+                    _state = _state with { IsStopped = false, MediaGeneration = _mediaVersion };
                     PublishState();
                     break;
                 case MpvEventId.FileLoaded:

@@ -99,6 +99,7 @@ public partial class PlayerViewModel
             [new(0, "sub", null, "关闭字幕", !subtitles.Any(track => track.Selected)), .. subtitles]);
         OnPropertyChanged(nameof(AudioTracksEmptyVisibility));
         OnPropertyChanged(nameof(SubtitleTracksEmptyVisibility));
+        OnPropertyChanged(nameof(CanAdjustSubtitleDelay));
         OnPropertyChanged(nameof(CanSelectTracks));
         OnPropertyChanged(nameof(TracksDisabledReason));
     }
@@ -147,6 +148,7 @@ public partial class PlayerViewModel
         OnPropertyChanged(nameof(CanChangeSpeed));
         OnPropertyChanged(nameof(CanAdjustVolume));
         OnPropertyChanged(nameof(CanAddExternalSubtitle));
+        OnPropertyChanged(nameof(CanAdjustSubtitleDelay));
         OnPropertyChanged(nameof(CanSelectTracks));
         OnPropertyChanged(nameof(PlaybackDisabledReason));
         OnPropertyChanged(nameof(StopDisabledReason));
