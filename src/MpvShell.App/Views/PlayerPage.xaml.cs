@@ -344,6 +344,7 @@ public sealed partial class PlayerPage : Page
 
         var request = ++_dropRequest;
         var mediaVersion = ViewModel.MediaOperationVersion;
+        var wasLoading = ViewModel.IsLoading;
         // 读取外部文件列表时，另一次拖放、打开、停止或页面卸载均可使此次请求过期。
         bool IsCurrent() => CanOpenDroppedFile && request == _dropRequest && mediaVersion == ViewModel.MediaOperationVersion;
         try
@@ -360,7 +361,17 @@ public sealed partial class PlayerPage : Page
             }
             finally { deferral.Complete(); }
 
-            await OpenMediaAsync(path);
+            var extension = Path.GetExtension(path);
+            if (extension.Equals(".srt", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".ass", StringComparison.OrdinalIgnoreCase))
+            {
+                // 拖入时正在换片，即使读取文件期间新片已打开，也不能把字幕附到新片上。
+                if (!wasLoading) await ViewModel.AddExternalSubtitleAsync(path, mediaVersion);
+            }
+            else
+            {
+                await OpenMediaAsync(path);
+            }
         }
         catch (Exception ex)
         {

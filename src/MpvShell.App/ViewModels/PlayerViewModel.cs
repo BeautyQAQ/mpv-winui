@@ -33,6 +33,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private long _transportVersion;
     private long _speedVersion;
     private CancellationTokenSource? _loadCts;
+    private CancellationTokenSource? _subtitleCts;
     private bool _isStopping;
     private readonly object _historyGate = new();
     private readonly List<Task> _historyTasks = new();
@@ -575,6 +576,37 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private Task SeekForwardAsync() => SeekRelativeAsync(30);
 
+    internal async Task AddExternalSubtitleAsync(string path, long mediaVersion)
+    {
+        if (!IsCurrentMediaOperation(mediaVersion) || IsLoading || IsStopping) return;
+        if (State.IsStopped || _hasReachedEnd || string.IsNullOrWhiteSpace(State.CurrentUrl))
+        {
+            ReportError("请先打开视频。");
+            return;
+        }
+
+        _subtitleCts?.Cancel();
+        using var request = new CancellationTokenSource();
+        _subtitleCts = request;
+        try
+        {
+            await _backend.AddSubtitleAsync(path, request.Token);
+            if (!IsCurrentMediaOperation(mediaVersion) || request.IsCancellationRequested) return;
+            // 字幕轨道及其选中状态由 track-list 回报，不改动播放或暂停状态。
+            ErrorMessage = null;
+            RevealControls();
+        }
+        catch (Exception ex)
+        {
+            if (IsCurrentMediaOperation(mediaVersion) && !request.IsCancellationRequested)
+                ReportError($"加载外挂字幕失败：{ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_subtitleCts, request)) _subtitleCts = null;
+        }
+    }
+
     [RelayCommand]
     private async Task SelectTrackAsync(TrackInfo? track)
     {
@@ -691,6 +723,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
         // 包含同地址重新打开；旧请求的成功或失败均不能污染新的加载或停止。
         var version = ++_mediaVersion;
         _transportVersion++;
+        _subtitleCts?.Cancel();
         CancelInputInteractions();
         _loadCts?.Cancel();
         _loadCts = null;
@@ -842,6 +875,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
                 {
                     // 排队的旧停止事件只能废弃播放/跳转回复，不能取消用户已提交的新加载。
                     _transportVersion++;
+                    _subtitleCts?.Cancel();
                     InvalidateSeek();
                     IsBuffering = false;
                     Tracks.Clear();
@@ -865,6 +899,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
                 break;
             case EndReached:
                 _transportVersion++;
+                _subtitleCts?.Cancel();
                 CancelInputInteractions();
                 IsBuffering = false;
                 State = State with { IsPlaying = false, AreControlsVisible = true };
@@ -889,6 +924,7 @@ public partial class PlayerViewModel : ObservableObject, IAsyncDisposable
     private async Task DisposeCoreAsync()
     {
         lock (_historyGate) _disposed = true;
+        _subtitleCts?.Cancel();
         CancelInputInteractions();
         _loadCts?.Cancel();
         await _initializationGate.WaitAsync();

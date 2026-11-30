@@ -88,6 +88,7 @@ public sealed class ErrorPresentationTests
 
         public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task AddSubtitleAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<InfoPanelSnapshot> GetInfoSnapshotAsync(CancellationToken cancellationToken) =>
@@ -131,6 +132,7 @@ public sealed class ErrorPresentationTests
         public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task AddSubtitleAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<InfoPanelSnapshot> GetInfoSnapshotAsync(CancellationToken cancellationToken) =>
             Task.FromResult(new InfoPanelSnapshot(null, null, null, null, null, null, null));

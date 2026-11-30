@@ -165,6 +165,73 @@ public sealed class VideoHlsSubtitleIntegrationTests
     }
 
     [MediaAcceptanceFact]
+    public async Task External_subtitles_added_while_paused_should_be_selected_rendered_and_cleared_on_next_load()
+    {
+        await using var fixture = new MediaAcceptanceFixture("external-subtitle-add");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        await using var session = CreateSession();
+        await using var backend = new LibMpvBackend(session);
+        fixture.Observe(backend, session);
+        await backend.InitializeAsync(token);
+        await using var graphics = new MediaFrameProbe(session);
+        await graphics.InitializeAsync(token);
+        fixture.Record("Adapter", graphics.Adapter);
+        try
+        {
+            await backend.LoadUrlAsync(fixture.FilePath("multitrack.mkv"), token);
+            await SeekPausedAsync(backend, session, 3, token);
+            await backend.SetSubtitleTrackAsync(0, token);
+            await WaitTrackAsync(backend, 0, token);
+            var position = await session.GetPropertyAsync("time-pos", token);
+            var baseline = await graphics.CaptureAsync(token);
+            var metrics = new List<object>();
+            var previousId = 0;
+            foreach (var (name, top, bottom) in new[] { ("english.srt", 100, 180), ("styled.ass", 0, 70) })
+            {
+                await backend.AddSubtitleAsync(fixture.FilePath(name), token);
+                await WaitUntilAsync(async () => (await backend.GetTracksAsync(token))
+                    .Any(track => track.Kind == "sub" && track.Selected && track.Id > 0 && track.Id != previousId), token);
+                var selected = (await backend.GetTracksAsync(token)).Single(track => track.Kind == "sub" && track.Selected);
+                var changedPixels = 0;
+                await WaitUntilAsync(async () =>
+                {
+                    changedPixels = MediaFrameProbe.ChangedPixels(baseline, await graphics.CaptureAsync(token), top, bottom);
+                    return changedPixels > 100;
+                }, token);
+                (await session.GetPropertyAsync("pause", token)).Should().Be(true);
+                (await session.GetPropertyAsync("time-pos", token)).Should().Be(position);
+                metrics.Add(new { File = name, selected.Id, ChangedPixels = changedPixels });
+                await backend.SetSubtitleTrackAsync(0, token);
+                await WaitTrackAsync(backend, 0, token);
+                await WaitUntilAsync(async () => MediaFrameProbe.ChangedPixels(baseline, await graphics.CaptureAsync(token)) < 10, token);
+                previousId = selected.Id;
+            }
+            fixture.Record("ExternalSubtitlePixels", metrics);
+            await backend.SetSubtitleTrackAsync(previousId, token);
+            await WaitTrackAsync(backend, previousId, token);
+            await WaitUntilAsync(async () => MediaFrameProbe.ChangedPixels(baseline, await graphics.CaptureAsync(token), 0, 70) > 100, token);
+            await backend.SetSubtitleTrackAsync(1, token);
+            await WaitTrackAsync(backend, 1, token);
+            (await session.GetPropertyAsync("sid", token)).Should().Be(1L);
+            var embeddedBottom = 0;
+            await WaitUntilAsync(async () =>
+            {
+                var embedded = await graphics.CaptureAsync(token);
+                embeddedBottom = MediaFrameProbe.ChangedPixels(baseline, embedded, 100, MediaFrameProbe.Height);
+                return embeddedBottom > 100 && MediaFrameProbe.ChangedPixels(baseline, embedded, 0, 70) < 10;
+            }, token);
+            fixture.Record("EmbeddedSubtitleRestoredBottomPixels", embeddedBottom);
+            await backend.LoadUrlAsync(fixture.FilePath("audio-only.wav"), token);
+            await WaitPositionAsync(session, 0.3, token);
+            (await backend.GetTracksAsync(token)).Should().NotContain(track => track.Kind == "sub");
+            fixture.Events.OfType<BackendFaulted>().Should().BeEmpty();
+        }
+        finally { await session.CommandAsync(["stop"], CancellationToken.None); }
+        fixture.Pass();
+    }
+
+    [MediaAcceptanceFact]
     public async Task Switching_media_should_clear_old_tracks_color_cache_and_codec_information()
     {
         await using var fixture = new MediaAcceptanceFixture("media-information");

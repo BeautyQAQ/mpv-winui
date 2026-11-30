@@ -27,6 +27,8 @@ public interface IPlayerBackend : IAsyncDisposable
     Task<IReadOnlyList<TrackInfo>> GetTracksAsync(CancellationToken cancellationToken);
     Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken);
     Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken);
+    /// <summary>为当前已加载的媒体添加并选中本地字幕；实际轨道列表由事件流同步。</summary>
+    Task AddSubtitleAsync(string path, CancellationToken cancellationToken);
     Task<InfoPanelSnapshot> GetInfoSnapshotAsync(CancellationToken cancellationToken);
     /// <summary>供单个连续消费者同步状态；高频属性可合并，不能用作无损事件历史。</summary>
     IAsyncEnumerable<PlayerEvent> ObserveEventsAsync(CancellationToken cancellationToken);

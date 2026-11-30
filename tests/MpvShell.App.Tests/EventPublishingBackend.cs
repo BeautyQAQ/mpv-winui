@@ -29,6 +29,7 @@ internal sealed class EventPublishingBackend : IPlayerBackend
     public Func<int, CancellationToken, Task>? AudioTrackHandler { get; set; }
 
     public Func<int, CancellationToken, Task>? SubtitleTrackHandler { get; set; }
+    public Func<string, CancellationToken, Task>? AddSubtitleHandler { get; set; }
 
     public Func<string, CancellationToken, Task>? LoadHandler { get; set; }
 
@@ -83,6 +84,8 @@ internal sealed class EventPublishingBackend : IPlayerBackend
         AudioTrackHandler?.Invoke(trackId, cancellationToken) ?? Task.CompletedTask;
     public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) =>
         SubtitleTrackHandler?.Invoke(trackId, cancellationToken) ?? Task.CompletedTask;
+    public Task AddSubtitleAsync(string path, CancellationToken cancellationToken) =>
+        AddSubtitleHandler?.Invoke(path, cancellationToken) ?? Task.CompletedTask;
 
     public Task<IReadOnlyList<TrackInfo>> GetTracksAsync(CancellationToken cancellationToken) =>
         TracksHandler?.Invoke(cancellationToken) ?? Task.FromResult<IReadOnlyList<TrackInfo>>(Array.Empty<TrackInfo>());

@@ -104,6 +104,7 @@ public sealed class PlayerViewModelPlaybackCommandTests
 
         public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task AddSubtitleAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
         public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<InfoPanelSnapshot> GetInfoSnapshotAsync(CancellationToken cancellationToken) =>

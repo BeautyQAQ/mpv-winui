@@ -262,6 +262,35 @@ public sealed class LibMpvBackend : IPlayerBackend
     public Task SetAudioTrackAsync(int trackId, CancellationToken cancellationToken) => SetAsync("aid", trackId <= 0 ? "no" : trackId, cancellationToken);
     public Task SetSubtitleTrackAsync(int trackId, CancellationToken cancellationToken) => SetAsync("sid", trackId <= 0 ? "no" : trackId, cancellationToken);
 
+    public async Task AddSubtitleAsync(string path, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var mediaVersion = GetLoadedMediaVersion() ?? throw new InvalidOperationException("请先打开媒体，再加载字幕。");
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0') || !Path.IsPathFullyQualified(path))
+            throw new ArgumentException("请选择本地字幕文件。", nameof(path));
+        var source = Path.GetFullPath(path);
+
+        // 等待 sub-add 的原生回复后，再允许提交换片或停止。
+        await _mediaSubmissionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (mediaVersion != GetLoadedMediaVersion())
+                throw new OperationCanceledException("媒体已切换，取消加载字幕。");
+            await _session.CommandAsync(["sub-add", source, "cached", Path.GetFileName(source)], cancellationToken,
+                completeAfterSubmission: true).ConfigureAwait(false);
+        }
+        finally { _mediaSubmissionGate.Release(); }
+    }
+
+    private long? GetLoadedMediaVersion()
+    {
+        lock (_stateGate)
+        {
+            ThrowIfUnavailable();
+            return _loaded && _mediaActive && !_ended && !_ignoreStoppedMediaEvents ? _mediaVersion : null;
+        }
+    }
+
     private void ThrowIfStopped()
     {
         if (_ignoreStoppedMediaEvents || _state.IsStopped)

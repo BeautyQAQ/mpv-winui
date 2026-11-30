@@ -187,7 +187,7 @@
                                 <ListView ItemsSource="{Binding AudioTrackOptions}" IsEnabled="{Binding CanSelectTracks}" IsItemClickEnabled="True"
                                           ItemClick="OnTrackOptionClicked" SelectionMode="None" ItemTemplate="{StaticResource TrackOptionTemplate}" AutomationProperties.Name="音轨列表" />
                                 <TextBlock Text="字幕" Style="{StaticResource PanelHeading}" />
-                                <TextBlock Text="当前媒体没有内嵌字幕" Visibility="{Binding SubtitleTracksEmptyVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="可拖入 .srt 或 .ass 字幕文件" Visibility="{Binding SubtitleTracksEmptyVisibility}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <ListView ItemsSource="{Binding SubtitleTrackOptions}" IsEnabled="{Binding CanSelectTracks}" IsItemClickEnabled="True"
                                           ItemClick="OnTrackOptionClicked" SelectionMode="None" ItemTemplate="{StaticResource TrackOptionTemplate}" AutomationProperties.Name="字幕列表" />
                             </StackPanel>
